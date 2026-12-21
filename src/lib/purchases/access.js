@@ -126,6 +126,32 @@ export async function getMaterialAccessStatus(db, materialId, buyerAddress) {
   };
 }
 
+/**
+ * Check access with an entitlement-cache fast path before falling through to
+ * ownership / purchases DB checks in getMaterialAccessStatus.
+ */
+export async function accessStatus(db, materialId, buyerAddress) {
+  if (db && materialId && buyerAddress) {
+    try {
+      const cached = await db.collection("entitlement_cache").findOne({
+        materialId,
+        buyerAddress: String(buyerAddress).toLowerCase(),
+      });
+      if (cached?.active) {
+        return {
+          status: "active",
+          hasAccess: true,
+          accessGranted: true,
+          source: cached.source || "cache",
+        };
+      }
+    } catch {
+      // fall through to full check
+    }
+  }
+  return getMaterialAccessStatus(db, materialId, buyerAddress);
+}
+
 export async function createPendingAccessRequest(db, materialId, buyerAddress, details = {}) {
   const current = await getMaterialAccessStatus(db, materialId, buyerAddress);
   if (current.statusCode || current.status === "unavailable" || current.hasAccess) {

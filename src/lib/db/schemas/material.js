@@ -65,6 +65,10 @@ export const MaterialSchema = {
           bsonType: ["date", "string"],
           description: "Timestamp tracing entity entry operations",
         },
+        creatorAddressLower: {
+          bsonType: ["string", "null"],
+          description: "Lowercase-normalised creator address (userAddress or ownerAddress), stored for index-friendly feed queries",
+        },
         revisions: {
           bsonType: "array",
           description: "Version history of the material file. The last entry mirrors the canonical top-level file.",

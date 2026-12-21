@@ -36,7 +36,12 @@ export function sanitizeEmailPayload(payload = {}) {
 }
 
 /** Small process-local queue for workers and local development. Production uses the Mongo outbox. */
-export function createEmailQueue({ send, now = () => Date.now(), dryRun = process.env.EMAIL_DRY_RUN === 'true' } = {}) {
+export function createEmailQueue({
+  send,
+  now = () => Date.now(),
+  dryRun = process.env.EMAIL_DRY_RUN === 'true',
+  onDead = null,
+} = {}) {
   const pending = [];
   return {
     enqueue(email, payload) {
@@ -55,8 +60,20 @@ export function createEmailQueue({ send, now = () => Date.now(), dryRun = proces
         return { ...job, delivered: true };
       } catch (error) {
         job.attempts += 1;
-        if (job.attempts >= EMAIL_RETRY_DELAYS_MS.length) pending.splice(pending.indexOf(job), 1);
-        else job.nextAttemptAt = now() + EMAIL_RETRY_DELAYS_MS[job.attempts];
+        // Use attempts - 1 so the first retry waits EMAIL_RETRY_DELAYS_MS[0] (60s),
+        // the second EMAIL_RETRY_DELAYS_MS[1] (5m), and the third EMAIL_RETRY_DELAYS_MS[2] (15m).
+        if (job.attempts > EMAIL_RETRY_DELAYS_MS.length) {
+          pending.splice(pending.indexOf(job), 1);
+          const dropped = { ...job, error, dropped: true };
+          if (typeof onDead === 'function') {
+            try { onDead(dropped); } catch { /* dead-letter handler must not throw */ }
+          } else {
+            // eslint-disable-next-line no-console
+            console.error('[emailQueue] job dropped after all retries', { email: job.email, attempts: job.attempts, error: error?.message });
+          }
+          return dropped;
+        }
+        job.nextAttemptAt = now() + EMAIL_RETRY_DELAYS_MS[job.attempts - 1];
         return { ...job, error };
       }
     },

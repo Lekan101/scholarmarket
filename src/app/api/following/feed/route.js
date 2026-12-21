@@ -8,6 +8,9 @@ import { canonicalAddress } from "@/lib/backend/creatorFollows";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+/** Maximum number of followed creators resolved per request. */
+const MAX_FOLLOWS_PER_REQUEST = 500;
+
 export async function GET(request) {
   return withApiHardening(request, { route: "following-feed", rateLimit: { limit: 60, windowMs: 60_000 } }, async () => {
     const user = await getUserFromCookie(request);
@@ -27,9 +30,27 @@ export async function GET(request) {
     }
     try {
       const db = await getDb();
-      const follows = await db.collection("follows").find({ follower }).toArray();
-      const query = { status: "published", visibility: "public", deletedAt: null,
-        $expr: { $in: [{ $toLower: { $ifNull: ["$userAddress", "$ownerAddress"] } }, follows.map(follow => follow.creator)] },
+
+      // Cap follows to avoid unbounded IN-list growth.
+      const followDocs = await db
+        .collection("follows")
+        .find({ follower })
+        .project({ creator: 1 })
+        .limit(MAX_FOLLOWS_PER_REQUEST)
+        .toArray();
+
+      if (followDocs.length === 0) {
+        return NextResponse.json({ items: [], nextCursor: null });
+      }
+
+      const creatorAddresses = followDocs.map((f) => f.creator);
+
+      // Use the indexed creatorAddressLower field rather than $expr/$toLower.
+      const query = {
+        creatorAddressLower: { $in: creatorAddresses },
+        status: "published",
+        visibility: "public",
+        deletedAt: null,
       };
       if (cursor) query.$or = [
         { publishedAt: { $lt: new Date(cursor.at) } },

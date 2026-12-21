@@ -50,6 +50,10 @@ export const REQUIRED_INDEXES = {
       keys: { category: 1, price: 1, title: 1, description: 1 },
       options: { name: "materials_search_compound_idx", background: true },
     },
+    {
+      keys: { creatorAddressLower: 1, status: 1, publishedAt: -1, _id: -1 },
+      options: { name: "materials_feed_idx", background: true, sparse: true },
+    },
   ],
   purchases: [
     { keys: { buyerAddress: 1, createdAt: -1 } },
@@ -109,6 +113,7 @@ export const REQUIRED_INDEXES = {
       keys: { createdAt: -1 },
       options: { name: "audit_createdAt_idx", background: true },
     },
+  ],
   idempotency_keys: [
     { keys: { key: 1 }, options: { unique: true, name: "idempotency_key_unique_idx" } },
     { keys: { createdAt: 1 }, options: { expireAfterSeconds: 86400, name: "idempotency_createdAt_ttl_idx" } },

@@ -157,6 +157,7 @@ export async function POST(request, { params }) {
           status: "published",
           publishedAt: new Date(),
           updatedAt: new Date(),
+          creatorAddressLower: String(material.userAddress || material.ownerAddress || "").toLowerCase(),
         };
 
         if (contractValidation.contractId) {

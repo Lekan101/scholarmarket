@@ -30,7 +30,7 @@ const CONFIG = {
  * Process a single material registration workflow
  * @param {Object} workflow - Workflow record
  */
-async function processMaterialRegistration(workflow) {
+export async function processMaterialRegistration(workflow) {
   const { metadata, userAddress } = workflow;
 
   try {
@@ -79,7 +79,7 @@ async function processMaterialRegistration(workflow) {
  * Process a single purchase workflow
  * @param {Object} workflow - Workflow record
  */
-async function processPurchase(workflow) {
+export async function processPurchase(workflow) {
   const { metadata, userAddress } = workflow;
 
   try {
