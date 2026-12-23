@@ -24,6 +24,7 @@ function createCollection() {
       }
       records.set(doc._id, doc);
     },
+    async deleteOne(query) { records.delete(query._id); },
     async updateOne(query, update, options = {}) {
       const key = query._id || `${query.materialId}:${query.buyerAddress || ""}`;
       const current = records.get(key) || {};
@@ -93,8 +94,9 @@ test("createJsonRpcEventSource supports multiple contract ids", async () => {
 
   const result = await eventSource.getEvents({ cursor: "cursor-2", limit: 25 });
 
-  assert.deepEqual(rpcBody.params.filters, [
-    { contractIds: ["registry-id", "purchase-manager-id"] },
-  ]);
+  assert.equal(rpcBody.params.filters.length, 2);
+  assert.deepEqual(rpcBody.params.filters[0].contractIds, ["registry-id", "purchase-manager-id"]);
+  assert.equal(rpcBody.params.filters[0].type, "contract");
+  assert(rpcBody.params.filters.every((filter) => filter.topics.length <= 5));
   assert.deepEqual(result, { events: [], nextCursor: "cursor-3", lastLedger: 456 });
 });

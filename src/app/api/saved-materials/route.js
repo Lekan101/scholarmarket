@@ -1,3 +1,4 @@
+import { publicMaterial } from "@/lib/materials/publicMaterial";
 export const dynamic = "force-dynamic";
 
 import { NextResponse } from "next/server";
@@ -63,7 +64,7 @@ export async function GET(request) {
         const result = savedItems.map((saved) => {
           const material = materialMap.get(saved.materialId);
           if (material) {
-            const { storageKey, fileUrl, metadataUrl, ...safe } = material;
+            const safe = publicMaterial(material);
             return {
               id: saved._id,
               savedAt: saved.savedAt,

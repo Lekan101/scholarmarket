@@ -106,8 +106,11 @@ export async function POST(request, { params }) {
           ? form.get('changelog').slice(0, 2000)
           : '';
 
-        const uploadedFile = await pinata.upload.public.file(file);
+        const uploadedFile = await pinata.upload.private.file(file);
         const now = new Date();
+        await db.collection("private_files").updateOne({ _id: `${uploadedFile.cid}:${userAddress}` }, {
+          $setOnInsert: { uploaderAddress: userAddress, storageNetwork: "private", createdAt: now },
+        }, { upsert: true });
         const published = applyRevision({
           material,
           file: {

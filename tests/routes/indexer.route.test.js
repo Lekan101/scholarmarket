@@ -16,6 +16,8 @@ const {
   },
 }));
 
+vi.mock("@/lib/cache/redis", () => ({ acquireLeaderLock: vi.fn(async () => ({ releaseLock: vi.fn(async () => {}) })) }));
+
 vi.mock("@/lib/mongodb", () => ({
   getDb: mockGetDb,
 }));
@@ -23,6 +25,7 @@ vi.mock("@/lib/mongodb", () => ({
 vi.mock("@/lib/indexer/stellarIndexer", () => ({
   runIndexerBatch: mockRunIndexerBatch,
   createJsonRpcEventSource: mockCreateJsonRpcEventSource,
+  reprocessDeadLetters: vi.fn().mockResolvedValue({ reprocessed: [] }),
 }));
 
 vi.mock("@/lib/logger", () => ({
@@ -175,23 +178,11 @@ describe("/api/indexer route", () => {
       });
     });
 
-    it("permits unauthenticated requests when INDEXER_SECRET is unset", async () => {
+    it("fails closed when INDEXER_SECRET is unset", async () => {
       const { POST } = await loadRouteWithSecret("");
-      mockGetDb.mockResolvedValue({});
-      mockRunIndexerBatch.mockResolvedValue({
-        applied: 2,
-        skipped: 0,
-        nextCursor: "cursor-2",
-      });
-
-      const res = await POST(makeRequest("POST"));
-      expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({
-        ok: true,
-        applied: 2,
-        skipped: 0,
-        nextCursor: "cursor-2",
-      });
+      const response = await POST(makeRequest("POST"));
+      expect(response.status).toBe(401);
+      expect(mockGetDb).not.toHaveBeenCalled();
     });
   });
 

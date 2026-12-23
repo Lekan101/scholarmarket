@@ -1,3 +1,4 @@
+import { publicMaterial } from "@/lib/materials/publicMaterial";
 export const dynamic = "force-dynamic";
 
 import { NextResponse } from "next/server";
@@ -33,7 +34,7 @@ export async function GET(request) {
           .sort({ updatedAt: -1 })
           .toArray();
 
-        return NextResponse.json(history);
+        return NextResponse.json(publicMaterial(history));
       } catch (err) {
         return NextResponse.json({ error: "Server error" }, { status: 500 });
       }

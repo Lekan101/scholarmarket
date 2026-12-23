@@ -1,3 +1,4 @@
+import { publicMaterial } from "@/lib/materials/publicMaterial";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db/mongodb";
 import { getUserFromCookie } from "@/lib/api/auth";
@@ -85,7 +86,7 @@ export async function GET(_request, { params }) {
           .toArray()
       : [];
 
-  const materials = rawMaterials.filter(isPublishableMaterial);
+  const materials = rawMaterials.filter(isPublishableMaterial).map(publicMaterial);
   const total = materials.reduce((sum, material) => sum + Number(material.price || 0), 0);
   const effectivePrice = bundle.price === undefined || bundle.price === null ? total : Number(bundle.price);
   const savings = Number.isFinite(effectivePrice) ? Math.max(0, total - effectivePrice) : 0;

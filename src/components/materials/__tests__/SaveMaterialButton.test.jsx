@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/hooks/useWallet", () => ({ useWallet: mocks.useWallet }));
 vi.mock("@/hooks/api/useSavedMaterials", () => ({ useSavedMaterials: mocks.useSavedMaterials }));
 
+vi.mock("@/components/collections/AddToCollectionModal", () => ({ default: () => <div role="dialog" aria-label="Add to Collection" /> }));
+
 import SaveMaterialButton from "../SaveMaterialButton";
 
 const material = { _id: "mat-1", title: "Linear Algebra Notes" };
@@ -47,6 +49,7 @@ describe("SaveMaterialButton", () => {
     fireEvent.click(screen.getByRole("button", { name: /save material/i }));
 
     expect(toggleSaved).toHaveBeenCalledWith(material);
+    expect(screen.getByRole("dialog", { name: "Add to Collection" })).toBeInTheDocument();
   });
 
   it("reflects an optimistically saved state with aria-pressed and an Unsave label", () => {

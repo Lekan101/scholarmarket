@@ -1,5 +1,6 @@
 "use client";
 
+import BottomSheet from "@/components/ui/BottomSheet";
 import Image from "next/image";
 import { useState } from "react";
 import {
@@ -166,7 +167,7 @@ export function ReportModal({ isOpen, onClose, materialId, materialTitle }) {
 	};
 
 	return (
-		<div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 p-4">
+		<BottomSheet isOpen={isOpen} onClose={onClose} title="Report material" hideHeader>
 			<div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-xl border border-gray-100">
 				{submitted ? (
 					<div className="text-center py-6 space-y-4">
@@ -268,7 +269,7 @@ export function ReportModal({ isOpen, onClose, materialId, materialTitle }) {
 					</form>
 				)}
 			</div>
-		</div>
+		</BottomSheet>
 	);
 }
 

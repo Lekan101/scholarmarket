@@ -1,5 +1,5 @@
 import { COLLECTIONS } from "../backend/schemaContracts.js";
-import { sendReceiptIfEligible } from "../email.js";
+import { nativeToScVal } from "@stellar/stellar-sdk";
 import { parseContractEvent } from "./eventParser.js";
 import { revokeEntitlementForRefund } from "../entitlement.js";
 import { logger } from "../logger.js";
@@ -20,6 +20,8 @@ export function eventId(event) {
 }
 
 export async function applyIndexedEvent(db, event, { now = new Date(), enqueue = defaultEnqueue } = {}) {
+  if (!event || typeof event.materialId !== "string" || !event.materialId) throw new Error("Indexed event is missing materialId");
+  if (event.type !== "material.registered" && !event.buyerAddress) throw new Error("Indexed event is missing buyerAddress");
   const id = eventId(event);
   if (!id) {
     throw new Error("Indexed event is missing a stable id");
@@ -35,8 +37,8 @@ export async function applyIndexedEvent(db, event, { now = new Date(), enqueue =
     });
   } catch (error) {
     if (duplicateKey(error)) {
-      // event already recorded; mark and continue to ensure downstream
-      // side-effects (purchases/entitlement/materials) are applied on reprocess.
+      const existing = await db.collection(COLLECTIONS.syncEvents).findOne({ _id: id });
+      if (existing?.appliedAt) return { eventId: id, skipped: true };
       var alreadyIndexed = true;
     } else {
       throw error;
@@ -53,6 +55,7 @@ export async function applyIndexedEvent(db, event, { now = new Date(), enqueue =
           chainLedger: event.ledger || null,
           chainTxHash: event.transactionHash || event.txHash || null,
           syncStatus: "indexed",
+          ...(event.creatorAddress ? { userAddress: event.creatorAddress } : {}),
           updatedAt: now,
         },
         $setOnInsert: {
@@ -90,6 +93,7 @@ export async function applyIndexedEvent(db, event, { now = new Date(), enqueue =
           chainTxHash: event.transactionHash || event.txHash || null,
           chainPurchaseId: event.purchaseId ?? null,
           amount: event.amount || null,
+          ...(event.sellerNetAmount != null ? { sellerNetAmount: event.sellerNetAmount } : {}),
           asset: event.asset || null,
           status: "settled",
           updatedAt: now,
@@ -107,6 +111,8 @@ export async function applyIndexedEvent(db, event, { now = new Date(), enqueue =
           buyerAddress,
           active: true,
           source: "stellar",
+          purchaseId: event.purchaseId ?? null,
+          chainLedger: event.ledger || null,
           chainTxHash: event.transactionHash || event.txHash || null,
           updatedAt: now,
         },
@@ -120,17 +126,13 @@ export async function applyIndexedEvent(db, event, { now = new Date(), enqueue =
       buyerAddress,
     });
     if (purchase) {
-      const { enqueueSideEffect } = await import('../backend/outbox.js');
-      enqueueSideEffect({
-        sourceAggregate: 'purchase',
-        sourceId: String(purchase._id),
-        intent: {
-          type: 'email',
-          channel: 'purchase_receipt',
-          payload: { source: 'indexer', purchaseId: purchase._id },
-        },
-      }).catch(err => console.error(err));
+      await enqueue({
+        db, dedupeKey: `receipt:${event.contractId || "stellar"}:${event.purchaseId || event.transactionHash || id}`,
+        sourceAggregate: "purchase", sourceId: String(purchase._id),
+        intent: { type: "email", channel: "purchase_receipt", payload: { source: "indexer", purchaseId: purchase._id } },
+      });
     }
+    await updateCreatorBalance(db, event, now);
 
     await invalidateAnalyticsForEvent(db, event);
   }
@@ -139,7 +141,40 @@ export async function applyIndexedEvent(db, event, { now = new Date(), enqueue =
     await applyRefundEvent(db, event, id, { now, enqueue });
   }
 
+  if (event.type === "license.granted" || event.type === "license.revoked") {
+    const buyerAddress = String(event.buyerAddress).toLowerCase();
+    const cached = await db.collection(COLLECTIONS.entitlementCache).findOne({ materialId: event.materialId, buyerAddress });
+    if (!cached?.chainLedger || !event.ledger || event.ledger >= cached.chainLedger) {
+      await db.collection(COLLECTIONS.entitlementCache).updateOne({ materialId: event.materialId, buyerAddress }, {
+        $set: { active: event.type === "license.granted", source: "stellar", purchaseId: event.purchaseId, chainLedger: event.ledger, updatedAt: now },
+        $setOnInsert: { materialId: event.materialId, buyerAddress, createdAt: now },
+      }, { upsert: true });
+    }
+  }
+  if (event.transactionHash) {
+    const transactionKey = event.type === "purchase.completed"
+      ? `${event.transactionHash}:purchase:${event.purchaseId || event.materialId}` : `${event.transactionHash}:${id}`;
+    await db.collection("transactions").updateOne({ _id: transactionKey }, {
+      $set: { transactionHash: event.transactionHash, type: event.type, materialId: event.materialId, buyerAddress: event.buyerAddress || null, ledger: event.ledger, updatedAt: now },
+      $setOnInsert: { createdAt: now },
+    }, { upsert: true });
+  }
+  await db.collection(COLLECTIONS.syncEvents).updateOne({ _id: id }, { $set: { appliedAt: now } });
   return { eventId: id, skipped: !!alreadyIndexed };
+}
+
+async function updateCreatorBalance(db, event, now) {
+  const purchase = await db.collection(COLLECTIONS.purchases).findOne({ materialId: event.materialId, buyerAddress: String(event.buyerAddress || "").toLowerCase() });
+  const sellerAddress = event.sellerAddress || purchase?.sellerAddress;
+  const asset = event.asset || purchase?.asset;
+  if (!sellerAddress || !asset) return;
+  const [summary] = await db.collection(COLLECTIONS.purchases).aggregate([
+    { $match: { sellerAddress, asset, status: "settled" } },
+    { $group: { _id: null, amount: { $sum: { $convert: { input: { $ifNull: ["$sellerNetAmount", "$amount"] }, to: "decimal", onNull: 0 } } }, sales: { $sum: 1 } } },
+  ]).toArray();
+  await db.collection("creator_balances").updateOne({ _id: `${sellerAddress}:${asset}` }, {
+    $set: { sellerAddress, asset, amount: String(summary?.amount || "0"), sales: summary?.sales || 0, updatedAt: now },
+  }, { upsert: true });
 }
 
 async function defaultEnqueue(entry) {
@@ -179,6 +214,7 @@ async function applyRefundEvent(db, event, refundEventId, { now, enqueue }) {
     refundEventId,
     purchaseId: event.purchaseId ?? null,
     transactionHash: event.transactionHash || event.txHash || null,
+    chainLedger: event.ledger || null,
     now,
   });
 
@@ -205,12 +241,14 @@ async function applyRefundEvent(db, event, refundEventId, { now, enqueue }) {
   // Analytics must be invalidated on replay too, since the purchase state may
   // still have changed on a retry after a partial failure.
   await invalidateAnalyticsForEvent(db, event);
+  await updateCreatorBalance(db, event, now);
 
   // Only notify the buyer the first time this refund is applied, so replaying
   // a ledger range never sends duplicate emails.
-  if (alreadyApplied) return;
+  if (alreadyApplied && purchase?.refundNotificationQueued) return;
 
   await enqueue({
+    db, dedupeKey: `refund:${refundEventId}`,
     sourceAggregate: "purchase",
     sourceId: purchase ? String(purchase._id) : `${event.materialId}:${buyerAddress}`,
     intent: {
@@ -227,164 +265,89 @@ async function applyRefundEvent(db, event, refundEventId, { now, enqueue }) {
         asset: event.asset ?? null,
       },
     },
-  }).catch((err) => logger.error({ err, refundEventId }, "Failed to enqueue refund email"));
+  });
+  if (purchase) await purchases.updateOne({ _id: purchase._id }, { $set: { refundNotificationQueued: true } });
+}
+
+function normalizeEvent(event) {
+  return event.type && ["material.registered", "purchase.completed", "purchase.refunded", "license.granted", "license.revoked"].includes(event.type)
+    ? event : parseContractEvent(event);
+}
+
+async function recordFailure(db, raw, source, error) {
+  const id = eventId(raw);
+  if (!id) throw new Error("Cannot checkpoint an event without a stable ID");
+  const col = db.collection(COLLECTIONS.deadLetterEvents);
+  const previous = await col.findOne({ _id: id });
+  const retryCount = (previous?.retryCount || 0) + 1;
+  const maxRetries = Number(process.env.INDEXER_MAX_RETRIES || 3);
+  await col.updateOne({ _id: id }, {
+    $set: { raw, source, lastError: String(error.message || error), retryCount, status: retryCount > maxRetries ? "failed" : "retryable", lastAttemptedAt: new Date(), nextAttemptAt: new Date(Date.now() + Math.min(60000, 1000 * 2 ** retryCount)) },
+    $setOnInsert: { createdAt: new Date() },
+  }, { upsert: true });
 }
 
 export async function runIndexerBatch({ db, eventSource, source = "stellar", limit = 100, enqueue }) {
   const stateId = `${source}:events`;
   const state = await db.collection(COLLECTIONS.syncState).findOne({ _id: stateId });
-  const batch = await eventSource.getEvents({ cursor: state?.cursor || null, limit });
-  const events = batch.events || [];
+  const batch = await eventSource.getEvents({ cursor: state?.cursor || null, startLedger: state?.lastLedger || undefined, limit });
   let applied = 0;
   let skipped = 0;
-
-  const maxRetries = Number(process.env.INDEXER_MAX_RETRIES || 3);
-
-  for (const event of events) {
-    const parsedEvent = parseContractEvent(event);
-    if (!parsedEvent) {
-      // Unrecognized topic or undecodable payload (e.g. a future event type
-      // this indexer doesn't know about yet) — skip rather than fail the batch.
-      skipped += 1;
-      continue;
-    }
-
+  for (const raw of batch.events || []) {
+    const event = normalizeEvent(raw);
+    if (!event) { skipped++; continue; }
     try {
-      const result = await applyIndexedEvent(db, { ...parsedEvent, source }, enqueue ? { enqueue } : undefined);
-      if (result.skipped) {
-        skipped += 1;
-        // If a dead-letter exists for this event, increment its retry count
-        try {
-          const dlCol = db.collection(COLLECTIONS.deadLetterEvents);
-          const existing = await dlCol.findOne({ _id: result.eventId });
-          if (existing) {
-            const retryCount = (existing.retryCount || 0) + 1;
-            const status = retryCount > maxRetries ? 'failed' : 'retryable';
-            await dlCol.updateOne(
-              { _id: result.eventId },
-              { $set: { retryCount, lastAttemptedAt: new Date(), status } },
-              { upsert: true }
-            );
-          }
-        } catch (e) {
-          // ignore
-        }
-      } else applied += 1;
-
-      // on success (not skipped), remove any dead-letter record
-      try {
-        if (!result.skipped && result.eventId) await db.collection(COLLECTIONS.deadLetterEvents).deleteOne({ _id: result.eventId });
-      } catch (err) {
-        // ignore cleanup errors
-      }
-    } catch (err) {
-      const id = eventId(event) || `${source}:unknown:${Math.random().toString(36).slice(2, 8)}`;
-      const dlCol = db.collection(COLLECTIONS.deadLetterEvents);
-      const existing = await dlCol.findOne({ _id: id });
-      const retryCount = (existing?.retryCount || 0) + 1;
-      const status = retryCount > maxRetries ? 'failed' : 'retryable';
-      await dlCol.updateOne(
-        { _id: id },
-        {
-          $set: {
-            raw: event,
-            lastError: String(err?.message || err),
-            retryCount,
-            lastAttemptedAt: new Date(),
-            status,
-            source,
-          },
-          $setOnInsert: { createdAt: new Date() },
-        },
-        { upsert: true }
-      );
-    }
+      const result = await applyIndexedEvent(db, { ...event, source }, enqueue ? { enqueue } : undefined);
+      if (result.skipped) skipped++; else applied++;
+      // A successful replay also resolves a dead letter from a partial write.
+      await db.collection(COLLECTIONS.deadLetterEvents).deleteOne({ _id: result.eventId });
+    } catch (error) { await recordFailure(db, raw, source, error); }
   }
-
-  await db.collection(COLLECTIONS.syncState).updateOne(
-    { _id: stateId },
-    {
-      $set: {
-        _id: stateId,
-        source,
-        cursor: batch.nextCursor || state?.cursor || null,
-        lastLedger: batch.lastLedger || state?.lastLedger || null,
-        updatedAt: new Date(),
-      },
-      $setOnInsert: { createdAt: new Date() },
-    },
-    { upsert: true }
-  );
-
+  // Persist only after every event is applied or durably queued for retry.
+  await db.collection(COLLECTIONS.syncState).updateOne({ _id: stateId }, {
+    $set: { source, cursor: batch.nextCursor || state?.cursor || null, lastLedger: batch.lastLedger || state?.lastLedger || null, updatedAt: new Date() },
+    $setOnInsert: { createdAt: new Date() },
+  }, { upsert: true });
   return { applied, skipped, nextCursor: batch.nextCursor || null };
 }
 
-export function createJsonRpcEventSource({ rpcUrl, contractId, fetchImpl = fetch }) {
-  const contractIds = Array.isArray(contractId)
-    ? contractId.filter(Boolean)
-    : contractId
-      ? [contractId]
-      : [];
-
+export function createJsonRpcEventSource({ rpcUrl, contractId, fetchImpl = fetch, startLedger = Number(process.env.INDEXER_START_LEDGER) || undefined }) {
+  const contractIds = (Array.isArray(contractId) ? contractId : [contractId]).filter(Boolean);
+  if (!contractIds.length) throw new Error("At least one indexer contract ID is required");
+  const topicNames = [["purchase", "completed"], ["purchase", "refunded"], ["material", "registered"], ["material", "purchased"], ["license", "granted"], ["seat", "assigned"], ["entitlement", "revoked"], ["MaterialRegistered"], ["MaterialPurchased"], ["LicenseGranted"]];
+  const topics = topicNames.map((names) => [...names.map((name) => nativeToScVal(name, { type: "symbol" }).toXDR("base64")), "**"]);
+  async function rpc(method, params) {
+    const response = await fetchImpl(rpcUrl, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), signal: AbortSignal.timeout(10000) });
+    if (response.ok === false) throw new Error(`Stellar RPC HTTP ${response.status}`);
+    const payload = await response.json();
+    if (payload.error || !payload.result) throw new Error(payload.error?.message || "Invalid Stellar RPC response");
+    return payload.result;
+  }
   return {
-    async getEvents({ cursor, limit }) {
-      const response = await fetchImpl(rpcUrl, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: 1,
-          method: "getEvents",
-          params: {
-            filters: contractIds.length > 0 ? [{ contractIds }] : [],
-            pagination: { cursor, limit },
-          },
-        }),
-      });
-      const payload = await response.json();
-      if (payload.error) {
-        throw new Error(payload.error.message || "Stellar RPC getEvents failed");
-      }
-
-      return {
-        events: payload.result?.events || [],
-        nextCursor: payload.result?.cursor || null,
-        lastLedger: payload.result?.latestLedger || null,
-      };
+    async getEvents({ cursor, limit = 100, startLedger: savedLedger }) {
+      const params = { filters: [topics.slice(0, 5), topics.slice(5)].map((group) => ({ type: "contract", contractIds, topics: group })), pagination: { limit } };
+      if (cursor) params.pagination.cursor = cursor;
+      else params.startLedger = savedLedger || startLedger || (await rpc("getLatestLedger", {})).sequence;
+      const result = await rpc("getEvents", params);
+      return { events: result.events || [], nextCursor: result.cursor || null, lastLedger: result.latestLedger || null };
     },
   };
 }
 
-export async function reprocessDeadLetters(db, { statuses = ['retryable', 'failed'], limit = 100 } = {}) {
-  const dlCol = db.collection(COLLECTIONS.deadLetterEvents);
-  const items = [];
-
-  if (typeof dlCol.find === 'function') {
-    const cursor = dlCol.find({ status: { $in: statuses } }).limit(limit);
-    for await (const doc of cursor) items.push(doc);
-  } else {
-    const records = dlCol.records instanceof Map ? Array.from(dlCol.records.values()) : [];
-    for (const r of records) if (statuses.includes(r.status)) items.push(r);
-  }
-
+export async function reprocessDeadLetters(db, { statuses = ["retryable"], limit = 100, enqueue, now = new Date() } = {}) {
+  const col = db.collection(COLLECTIONS.deadLetterEvents);
+  const items = typeof col.find === "function"
+    ? await col.find({ status: { $in: statuses }, $or: [{ nextAttemptAt: { $lte: now } }, { nextAttemptAt: { $exists: false } }] }).limit(limit).toArray()
+    : Array.from(col.records?.values() || []).filter((item) => statuses.includes(item.status) && (!item.nextAttemptAt || item.nextAttemptAt <= now));
   const reprocessed = [];
   for (const entry of items.slice(0, limit)) {
     try {
-      await applyIndexedEvent(db, entry.raw);
-      await dlCol.deleteOne({ _id: entry._id });
+      const event = normalizeEvent(entry.raw);
+      if (!event) throw new Error("Unrecognized dead-letter event");
+      await applyIndexedEvent(db, event, enqueue ? { enqueue } : undefined);
+      await col.deleteOne({ _id: entry._id });
       reprocessed.push({ id: entry._id });
-    } catch (err) {
-      // attempt one more immediate retry (helps transient failures during reprocess)
-      try {
-        await applyIndexedEvent(db, entry.raw);
-        await dlCol.deleteOne({ _id: entry._id });
-        reprocessed.push({ id: entry._id });
-        continue;
-      } catch (err2) {
-        await dlCol.updateOne({ _id: entry._id }, { $set: { lastError: String(err2?.message || err2), lastAttemptedAt: new Date() } }, { upsert: true });
-      }
-    }
+    } catch (error) { await recordFailure(db, entry.raw, entry.source || "stellar", error); }
   }
-
   return { reprocessed };
 }

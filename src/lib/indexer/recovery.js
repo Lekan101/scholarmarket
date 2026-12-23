@@ -1,7 +1,7 @@
-import { withFailover } from '@/lib/stellar/horizonClient';
-import { applyIndexedEvent } from '@/lib/indexer/stellarIndexer';
-import { COLLECTIONS } from '@/lib/backend/schemaContracts';
-import logger from '@/lib/logger';
+import { withFailover } from '../stellar/horizonClient.js';
+import { applyIndexedEvent } from './stellarIndexer.js';
+import { COLLECTIONS } from '../backend/schemaContracts.js';
+import logger from '../logger.js';
 
 const DEFAULT_LOOKBACK_LEDGERS = Number(process.env.RECOVERY_LOOKBACK_LEDGERS || 200);
 const DEFAULT_ACCOUNT = process.env.STELLAR_ADMIN_PUBLIC_KEY || '';

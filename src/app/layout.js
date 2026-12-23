@@ -7,6 +7,7 @@ import { CartProvider } from "@/providers/CartProvider";
 import { ComparisonProvider } from "@/providers/ComparisonProvider";
 import { TransactionProvider } from "@/providers/TransactionProvider";
 import ReducedMotionProvider from "@/components/ReducedMotionProvider";
+import MobileBottomNav from "@/components/ui/MobileBottomNav";
 import CartDrawer from "@/components/CartDrawer";
 import ComparisonMatrix from "@/components/ComparisonMatrix";
 import CompareTray from "@/components/CompareTray";
@@ -75,6 +76,7 @@ export default async function RootLayout({ children }) {
                   <ComparisonProvider>
                     <TransactionProvider>
                       {children}
+                      <MobileBottomNav />
                       <CartDrawer />
                       <CompareTray />
                       <ComparisonMatrix />

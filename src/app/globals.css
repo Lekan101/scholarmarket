@@ -111,3 +111,20 @@ h1, h2, h3, h4, h5, h6 {
     scroll-behavior: auto !important;
   }
 }
+
+/* Safe areas and touch targets for iOS Safari and Android Chrome. */
+html { overflow-x: clip; }
+.mobile-bottom-nav { padding-bottom: env(safe-area-inset-bottom, 0px); }
+@keyframes bottom-sheet-in { from { opacity: 0; translate: 0 2rem; } to { opacity: 1; translate: 0 0; } }
+@keyframes mobile-drawer-in { from { opacity: 0; translate: -100% 0; } to { opacity: 1; translate: 0 0; } }
+@media (prefers-reduced-motion: no-preference) {
+  .animate-bottom-sheet { animation: bottom-sheet-in 180ms ease-out; }
+  .animate-mobile-drawer { animation: mobile-drawer-in 200ms ease-out; }
+}
+@media (max-width: 639px) {
+  body { padding-bottom: calc(3.5rem + env(safe-area-inset-bottom, 0px)); }
+  button, input:not([type="checkbox"]):not([type="radio"]), select, [role="dialog"] a { min-height: 48px; }
+  button { min-width: 48px; }
+  input, textarea, select { font-size: max(16px, 1em); }
+  [role="dialog"] { padding-bottom: env(safe-area-inset-bottom, 0px); }
+}

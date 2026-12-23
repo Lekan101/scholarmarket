@@ -166,3 +166,42 @@ Errors must not expose secret keys, raw internal exceptions, or configuration.
 - `IDEMPOTENCY_CONFLICT`
 - `IDEMPOTENCY_CAPACITY`
 - `INTERNAL_ERROR`
+
+### Study collections
+
+- `GET /api/collections` returns the authenticated user's named lists, including
+  available public catalog materials and their current prices.
+- `POST /api/collections` accepts `{ title, description?, materialIds, visibility? }`.
+  Visibility defaults to `private`. The response includes `_id`, used in the
+  stable share URL `/collections/{_id}`. There is no limit on the number of lists.
+- `PATCH /api/collections/{id}` accepts `{ materialId, action: "add" | "remove" }`
+  or `{ visibility: "public" | "private" }`. Only the owner can change a list.
+  Membership edits use atomic set operations to prevent duplicate entries.
+- `GET /api/collections/{id}` permits anonymous reads only for explicitly public
+  lists. Private and legacy lists require ownership; other viewers receive 404.
+  Public lists include catalog metadata, never file or download locations.
+
+The marketplace heart saves a favorite immediately and opens the collection
+picker. **Add to Collection** also opens the picker without changing favorites.
+Users can create lists in the picker or at `/collections`. **Share List** copies
+an existing public URL; sharing a private list explicitly publishes it first.
+Making a list private revokes anonymous access to the same URL. Totals group
+prices by currency and exclude unavailable materials; they are not checkout quotes.
+
+Creation also accepts an optional unique `shareSlug` (3–80 lowercase letters,
+numbers and hyphens, starting with a letter). It produces a custom public URL
+such as `/collections/calculus-finals`; ID URLs remain valid. Run `npm run migrate`
+to install the unique sparse slug index before enabling custom URLs.
+
+### Mobile, indexer, and protected downloads (#83–#85)
+
+See [implementation and deployment notes](docs/mobile-indexer-downloads.md).
+`GET /api/download/{id}` issues a session-bound, 300-second application download
+URL; requesting that URL streams private content after checking the session and
+entitlement again. Existing download/deliver routes share the same handler.
+Documents and revisions now require private Pinata storage and server-recorded
+uploader ownership. Previously public files require replacement before delivery.
+
+`npm run indexer:stellar` continuously polls configured Soroban contracts;
+append `-- once` for a single batch. `/api/indexer` requires `INDEXER_SECRET` and
+shares the daemon's Redis leader lock. Run the migrations before deployment.

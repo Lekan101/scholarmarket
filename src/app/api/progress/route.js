@@ -1,3 +1,4 @@
+import { publicMaterial } from "@/lib/materials/publicMaterial";
 import { NextResponse } from "next/server";
 import { withApiHardening } from "@/lib/api/hardening";
 import { getDb } from "@/lib/mongodb";
@@ -79,7 +80,7 @@ export async function GET(request) {
           };
         });
 
-        return NextResponse.json(results);
+        return NextResponse.json(publicMaterial(results));
       } catch (err) {
         return NextResponse.json({ error: "Server error" }, { status: 500 });
       }

@@ -1,3 +1,4 @@
+import { publicMaterial } from "@/lib/materials/publicMaterial";
 // Resolves: Implement the dedicated marketplace search endpoint used by the
 // discovery UI. Mirrors the discovery query builder used by /api/market-materials
 // but is exposed at its own stable path so it can be load tested and cached
@@ -18,7 +19,7 @@ export const runtime = "nodejs";
 
 function sanitizeMaterial(doc) {
   if (!doc) return doc;
-  const { storageKey, fileUrl, metadataUrl, ...safe } = doc;
+  const safe = publicMaterial(doc);
   const averageScore = Number(safe.averageScore ?? safe.rating ?? 0) || 0;
   const feedbackCount = Number(safe.feedbackCount ?? safe.reviewsCount ?? 0) || 0;
 
@@ -52,10 +53,10 @@ export async function GET(request) {
         }
 
         const { page, pageSize } = parsePagination(params);
-        const cacheKey = `materials-search:${params.toString()}`;
+        const cacheKey = `materials-search:private-v1:${params.toString()}`;
         const cached = await cacheGet(cacheKey);
         if (cached) {
-          return withReadCache(request, cached, {
+          return withReadCache(request, publicMaterial(cached), {
             scope: "public",
             endpoint: "materials-search",
           });

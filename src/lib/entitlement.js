@@ -1,5 +1,8 @@
 // Relative imports so the standalone indexer script (plain Node, no `@/` alias)
 // can load this module for refund revocation.
+import { Account, Contract, TransactionBuilder, nativeToScVal, scValToNative, xdr } from '@stellar/stellar-sdk';
+import { ObjectId } from 'mongodb';
+import { NETWORK_PASSPHRASE } from './config/chain.js';
 import { getDb } from './mongodb.js';
 import { PURCHASE_MANAGER_CONTRACT_ID, STELLAR_RPC_URL } from './config/chain.js';
 import { isCompletedPurchaseStatus, normalizeBuyerAddress } from './purchases/access.js';
@@ -37,7 +40,7 @@ async function checkChainEntitlement(materialId, buyerAddress) {
       id: 1,
       method: 'simulateTransaction',
       params: {
-        transaction: buildHasEntitlementXdr(materialId, buyerAddress),
+        transaction: await buildHasEntitlementXdr(materialId, buyerAddress),
       },
     };
 
@@ -66,7 +69,7 @@ async function checkChainEntitlement(materialId, buyerAddress) {
  *
  * Settlement states: Pending, Released, Disputed, Refunded, Expired
  */
-async function checkChainSettlementState(purchaseId) {
+async function checkChainSettlementState(purchaseId, buyerAddress) {
   if (!PURCHASE_MANAGER_CONTRACT_ID || !STELLAR_RPC_URL) return null;
 
   try {
@@ -75,7 +78,7 @@ async function checkChainSettlementState(purchaseId) {
       id: 1,
       method: 'simulateTransaction',
       params: {
-        transaction: buildSettlementStateXdr(purchaseId),
+        transaction: buildSettlementStateXdr(purchaseId, buyerAddress),
       },
     };
 
@@ -98,25 +101,35 @@ async function checkChainSettlementState(purchaseId) {
   }
 }
 
-function buildHasEntitlementXdr(_materialId, _buyerAddress) {
-  return '';
+function readOnlyCall(buyerAddress, method, args) {
+  return new TransactionBuilder(new Account(buyerAddress.toUpperCase(), "0"), { fee: "100", networkPassphrase: NETWORK_PASSPHRASE })
+    .addOperation(new Contract(PURCHASE_MANAGER_CONTRACT_ID).call(method, ...args)).setTimeout(30).build().toXDR();
 }
 
-function buildSettlementStateXdr(_purchaseId) {
-  return '';
+async function buildHasEntitlementXdr(materialId, buyerAddress) {
+  let chainId = materialId;
+  if (ObjectId.isValid(materialId)) {
+    const db = await getDb();
+    const material = await db.collection("materials").findOne({ _id: new ObjectId(materialId) });
+    chainId = material?.materialId;
+  }
+  if (!/^[a-fA-F0-9]{64}$/.test(chainId || "")) throw new Error("Material has no on-chain identifier");
+  return readOnlyCall(buyerAddress, "has_entitlement", [nativeToScVal(Buffer.from(chainId, "hex"), { type: "bytes" }), nativeToScVal(buyerAddress.toUpperCase(), { type: "address" })]);
 }
 
-function decodeBoolean(xdrBase64) {
-  return xdrBase64.includes('AAAE') || xdrBase64.includes('true');
+function buildSettlementStateXdr(purchaseId, buyerAddress) {
+  if (!/^\d+$/.test(String(purchaseId))) throw new Error("Invalid on-chain purchase ID");
+  return readOnlyCall(buyerAddress, "get_settlement_state", [nativeToScVal(BigInt(purchaseId), { type: "u64" })]);
 }
 
-function decodeSettlementState(xdrBase64) {
-  if (xdrBase64.includes('Pending')) return 'Pending';
-  if (xdrBase64.includes('Released')) return 'Released';
-  if (xdrBase64.includes('Disputed')) return 'Disputed';
-  if (xdrBase64.includes('Refunded')) return 'Refunded';
-  if (xdrBase64.includes('Expired')) return 'Expired';
-  return null;
+export function decodeBoolean(encoded) {
+  return scValToNative(xdr.ScVal.fromXDR(encoded, "base64")) === true;
+}
+
+export function decodeSettlementState(encoded) {
+  const value = scValToNative(xdr.ScVal.fromXDR(encoded, "base64"));
+  const state = Array.isArray(value) ? value[0] : value;
+  return ["Pending", "Released", "Disputed", "Refunded", "Expired"].includes(state) ? state : null;
 }
 
 /**
@@ -224,6 +237,7 @@ export async function revokeEntitlementForRefund(db, {
   refundEventId,
   purchaseId = null,
   transactionHash = null,
+  chainLedger = null,
   now = new Date(),
 }) {
   if (!materialId || !buyerAddress || !refundEventId) {
@@ -250,6 +264,7 @@ export async function revokeEntitlementForRefund(db, {
         refundEventId,
         refundPurchaseId: purchaseId,
         refundTxHash: transactionHash,
+        ...(chainLedger ? { chainLedger } : {}),
         revokedAt: now,
         updatedAt: now,
       },
@@ -276,7 +291,7 @@ export async function verifyEntitlement(materialId, buyerAddress) {
     if (cached.active) {
       // If we have a purchaseId, check settlement state on-chain
       if (cached.purchaseId) {
-        const settlementState = await checkChainSettlementState(cached.purchaseId);
+        const settlementState = await checkChainSettlementState(cached.purchaseId, buyerAddress);
         if (settlementState === 'Refunded') {
           // Cache is stale — entitlement was revoked on-chain
           await setCachedEntitlement(db, materialId, normalised, false, 'chain-refunded');
@@ -316,7 +331,7 @@ export async function verifyEntitlement(materialId, buyerAddress) {
 
     // Check on-chain settlement state if we have a purchaseId
     if (purchase.purchaseId) {
-      const settlementState = await checkChainSettlementState(purchase.purchaseId);
+      const settlementState = await checkChainSettlementState(purchase.chainPurchaseId || purchase.purchaseId, buyerAddress);
       if (settlementState === 'Refunded') {
         await setCachedEntitlement(db, materialId, normalised, false, 'chain-refunded');
         return { hasAccess: false, source: 'chain-refunded' };

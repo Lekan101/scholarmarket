@@ -25,6 +25,7 @@ import { motion } from "framer-motion";
 
 import HighlightedText from "@/components/HighlightedText";
 import useSearchShortcut from "@/hooks/useSearchShortcut";
+import BottomSheet from "@/components/ui/BottomSheet";
 import Navbar from "@/components/Navbar";
 import ScrollToTop from "@/components/ScrollToTop";
 import Pagination from "@/components/ui/Pagination";
@@ -129,6 +130,7 @@ export default function MarketPage() {
   useSearchShortcut(searchRef);
 
   const [searchQuery, setSearchQuery] = useState("");
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [suggestions, setSuggestions] = useState([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [activeSubject, setActiveSubject] = useState("All");
@@ -148,7 +150,6 @@ export default function MarketPage() {
   const [categories, setCategories] = useState([]);
   const [subjectsLoading, setSubjectsLoading] = useState(true);
 
-  const itemsPerPage = 12;
   const { prefetchOnHover, prefetchOnVisible } = usePrefetchMaterial();
 
   useEffect(() => {
@@ -423,7 +424,7 @@ export default function MarketPage() {
           )}
         </aside>
 
-        <main id="main" tabIndex={-1} className="flex-1 px-4 md:px-8 py-8 md:py-10 overflow-x-hidden focus:outline-none">
+        <main id="main" tabIndex={-1} className="min-w-0 flex-1 px-4 md:px-8 py-8 md:py-10 overflow-x-hidden focus:outline-none">
           <motion.div
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
@@ -489,7 +490,8 @@ export default function MarketPage() {
               )}
             </div>
 
-            <div className="flex items-center gap-3 overflow-x-auto">
+            <button type="button" onClick={() => setMobileFiltersOpen(true)} aria-haspopup="dialog" className="sm:hidden rounded-lg border px-4 py-2">Filters & sort</button>
+            <div className="hidden sm:flex items-center gap-3 overflow-x-auto">
               <div className="flex items-center bg-gray-50 border border-gray-200 rounded-lg px-3 py-2">
                 <FaFilter className="text-gray-400 mr-2 text-xs" />
                 <select
@@ -841,6 +843,17 @@ export default function MarketPage() {
         </main>
       </section>
 
+      <BottomSheet isOpen={mobileFiltersOpen} onClose={() => setMobileFiltersOpen(false)} title="Filter materials">
+        <div className="space-y-4">
+          {[
+            ["Subject", activeSubject, setActiveSubject, subjects.map((value) => [value, value])],
+            ["Level", activeLevel, setActiveLevel, LEVEL_OPTIONS.map((value) => [value.id, value.label])],
+            ["Format", formatFilter, setFormatFilter, [["", "Any format"], ["pdf", "PDF"], ["word", "Word"], ["presentation", "Presentation"], ["text", "Text"]]],
+            ["Sort", sortBy, setSortBy, ["Popular", "Price: Low to High", "Price: High to Low", "Newest", "Top Rated"].map((value) => [value, value])],
+          ].map(([label, value, setValue, options]) => <label key={label} className="block">{label}<select value={value} onChange={(event) => { setValue(event.target.value); setCurrentPage(1); }} className="mt-1 w-full rounded-lg border p-3">{options.map(([id, text]) => <option key={id} value={id}>{text}</option>)}</select></label>)}
+          <button type="button" onClick={() => setMobileFiltersOpen(false)} className="w-full rounded-lg bg-blue-600 px-4 py-3 text-white">Show results</button>
+        </div>
+      </BottomSheet>
       <ScrollToTop />
     </>
   );

@@ -1,6 +1,6 @@
 'use client';
 
-import { motion, AnimatePresence } from 'framer-motion';
+import BottomSheet from "@/components/ui/BottomSheet";
 import { FaTimes, FaExchangeAlt, FaStar, FaFilePdf, FaFileWord, FaFilePowerpoint } from 'react-icons/fa';
 import Image from 'next/image';
 import { useComparison } from '@/hooks/useComparison';
@@ -39,26 +39,7 @@ export default function ComparisonMatrix() {
   return (
     <>
       {/* ────────────────── SIDE-BY-SIDE MATRIX MODAL OVERLAY ────────────────── */}
-      <AnimatePresence>
-        {isModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 md:p-6 overflow-hidden">
-            {/* Backdrop */}
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 0.6 }}
-              exit={{ opacity: 0 }}
-              className="absolute inset-0 bg-slate-950 backdrop-blur-sm"
-              onClick={closeComparisonModal}
-            />
-
-            {/* Modal Box */}
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 30 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 30 }}
-              transition={{ type: 'spring', damping: 28, stiffness: 220 }}
-              className="relative w-full max-w-5xl bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 flex flex-col max-h-[90vh] overflow-hidden z-10"
-            >
+      <BottomSheet isOpen={isModalOpen} onClose={closeComparisonModal} title="Educational Resource Comparison Matrix" hideHeader size="full">
               {/* Modal Header */}
               <div className="px-6 py-5 border-b border-slate-200 dark:border-slate-800 flex justify-between items-center bg-slate-50 dark:bg-slate-900/50">
                 <div className="flex items-center gap-3">
@@ -269,10 +250,7 @@ export default function ComparisonMatrix() {
                   Close Contrast
                 </button>
               </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
+      </BottomSheet>
     </>
   );
 }

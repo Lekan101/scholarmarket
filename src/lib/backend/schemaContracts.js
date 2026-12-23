@@ -81,10 +81,11 @@ export const REQUIRED_INDEXES = {
     },
   ],
   purchases: [
+    { keys: { sellerAddress: 1, asset: 1, status: 1 }, options: { name: "purchase_creator_balance_idx" } },
     { keys: { buyerAddress: 1, createdAt: -1 } },
     { keys: { buyerAddress: 1, purchasedAt: -1, createdAt: -1, _id: -1 } },
     { keys: { materialId: 1, buyerAddress: 1 }, options: { unique: true, sparse: true } },
-    { keys: { chainTxHash: 1 }, options: { unique: true, sparse: true } },
+    { keys: { chainTxHash: 1, materialId: 1, buyerAddress: 1 }, options: { unique: true, sparse: true, name: "purchase_chain_identity_idx" } },
   ],
   entitlement_cache: [
     { keys: { buyerAddress: 1, materialId: 1 }, options: { unique: true } },
@@ -92,6 +93,7 @@ export const REQUIRED_INDEXES = {
   ],
   sync_state: [{ keys: { source: 1 }, options: { unique: true } }],
   collections: [
+    { keys: { shareSlug: 1 }, options: { unique: true, sparse: true, name: "collections_share_slug_idx" } },
     { keys: { creatorId: 1, createdAt: -1 } },
   ],
   progress: [
@@ -100,6 +102,7 @@ export const REQUIRED_INDEXES = {
   ],
   dead_letter_events: [
     { keys: { status: 1 } },
+    { keys: { status: 1, nextAttemptAt: 1 }, options: { name: "dead_letter_retry_due_idx" } },
     { keys: { retryCount: 1 } },
   ],
   material_history: [

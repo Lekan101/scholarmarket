@@ -38,6 +38,24 @@ const EVENT_PARSERS = {
     sellerAddress: data[0] ?? null,
     asset: data[1] ?? null,
     amount: data[2] != null ? String(data[2]) : null,
+    sellerNetAmount: data[4] != null ? String(data[4]) : null,
+  }),
+  "material.purchased": (topics, data) => ({
+    type: "purchase.completed",
+    purchaseId: String(topics[2]), materialId: bytesToHex(topics[3]), buyerAddress: topics[4],
+    sellerAddress: data[0], asset: data[1], amount: String(data[2]),
+  }),
+  "license.granted": (topics, data) => ({
+    type: "license.granted", materialId: bytesToHex(topics[2]), buyerAddress: topics[3],
+    purchaseId: data[0] != null ? String(data[0]) : null,
+  }),
+  // Seat assignments are the deployed contract's license-grant events.
+  "seat.assigned": (topics, data) => ({
+    type: "license.granted", materialId: bytesToHex(topics[2]), buyerAddress: topics[4],
+    purchaseId: data[0] != null ? String(data[0]) : null,
+  }),
+  "entitlement.revoked": (topics) => ({
+    type: "license.revoked", materialId: bytesToHex(topics[2]), buyerAddress: topics[3], purchaseId: String(topics[4]),
   }),
   // PurchaseRefundedEvent (purchase-manager): topics = ["purchase",
   // "refunded", purchase_id, material_id, buyer]; data = [asset,
@@ -72,7 +90,7 @@ const EVENT_PARSERS = {
  * @returns {object|null}
  */
 export function parseContractEvent(rawEvent) {
-  if (!rawEvent) return null;
+  if (!rawEvent || rawEvent.inSuccessfulContractCall === false) return null;
 
   let topics;
   let data;
@@ -83,6 +101,8 @@ export function parseContractEvent(rawEvent) {
     return null;
   }
 
+  const legacyNames = { MaterialRegistered: ["material", "registered"], MaterialPurchased: ["material", "purchased"], LicenseGranted: ["license", "granted"] };
+  if (legacyNames[topics[0]]) topics = [...legacyNames[topics[0]], ...topics.slice(1)];
   const [name0, name1] = topics;
   if (typeof name0 !== "string" || typeof name1 !== "string") return null;
 
@@ -95,6 +115,8 @@ export function parseContractEvent(rawEvent) {
   } catch {
     return null;
   }
+
+  if (!parsed.materialId || (parsed.type !== "material.registered" && typeof parsed.buyerAddress !== "string")) return null;
 
   return {
     ...parsed,

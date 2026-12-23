@@ -1,6 +1,6 @@
 "use client";
 
-import { AnimatePresence, motion } from "framer-motion";
+import BottomSheet from "@/components/ui/BottomSheet";
 import {
   FaCheckCircle,
   FaCloudDownloadAlt,
@@ -17,7 +17,7 @@ const STATE_COPY = {
   signing: {
     eyebrow: "Wallet signature",
     title: "Approve your Stellar checkout",
-    message: "Your wallet is preparing the signed transaction for this encrypted material.",
+    message: "Your wallet is preparing the signed transaction for this protected material.",
     tone: "blue",
     icon: FaSpinner,
   },
@@ -31,7 +31,7 @@ const STATE_COPY = {
   success: {
     eyebrow: "Receipt ready",
     title: "Purchase confirmed",
-    message: "Your entitlement is active. Download now to request file decryption.",
+    message: "Your entitlement is active. Download now to access your protected file.",
     tone: "emerald",
     icon: FaCheckCircle,
   },
@@ -122,9 +122,7 @@ export default function CheckoutReceiptModal({
     : "Just now";
 
   return (
-    <AnimatePresence>
-      {isOpen ? (
-        <>
+    <BottomSheet isOpen={isOpen} onClose={() => { if (!isBusy) onClose?.(); }} title={copy.title} hideHeader size="xl">
           <style>{`
             @media print {
               body { margin: 0; padding: 0; background: white; }
@@ -145,26 +143,6 @@ export default function CheckoutReceiptModal({
               }
             }
           `}</style>
-          <motion.div
-            className="modal-backdrop fixed inset-0 z-[80] bg-slate-950/70 backdrop-blur-md no-print"
-            className="fixed inset-0 z-[110] bg-slate-950/70 backdrop-blur-md"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={isBusy ? undefined : onClose}
-          />
-
-          <motion.div
-            className="fixed inset-0 z-[90] flex items-center justify-center overflow-y-auto p-4 sm:p-6 no-print"
-            className="fixed inset-0 z-[120] flex items-center justify-center overflow-y-auto p-4 sm:p-6"
-            initial={{ opacity: 0, y: 24, scale: 0.97 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 24, scale: 0.97 }}
-            transition={{ type: "spring", damping: 24, stiffness: 260 }}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="checkout-receipt-title"
-          >
             <div className="checkout-receipt-modal relative w-full max-w-2xl overflow-hidden rounded-[2rem] border border-white/70 bg-white shadow-2xl shadow-slate-950/20">
               <div className={`absolute inset-x-0 top-0 h-40 bg-gradient-to-br ${classes.ring}`} />
               <div className="absolute -right-16 -top-20 h-48 w-48 rounded-full bg-white/40 blur-3xl" />
@@ -296,14 +274,11 @@ export default function CheckoutReceiptModal({
                   ) : null}
 
                   <div className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-5 py-3 text-center text-sm font-semibold text-slate-600">
-                    <FaLockOpen className="text-emerald-500" /> Entitlement-backed file decryption
+                    <FaLockOpen className="text-emerald-500" /> Protected file access
                   </div>
                 </div>
               </div>
             </div>
-          </motion.div>
-        </>
-      ) : null}
-    </AnimatePresence>
+    </BottomSheet>
   );
 }

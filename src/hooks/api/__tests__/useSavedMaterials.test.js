@@ -55,7 +55,7 @@ describe('useSavedMaterials (#147)', () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.materials.saved(ADDRESS) });
   });
 
-  it('rolls a failed save back to localStorage without losing state', async () => {
+  it('rolls back a failed save and exposes the error', async () => {
     server.use(
       http.get('*/api/saved-materials', () => HttpResponse.json({ items: [] })),
       http.post('*/api/saved-materials', () => HttpResponse.json({ detail: 'failed' }, { status: 500 })),
@@ -63,11 +63,28 @@ describe('useSavedMaterials (#147)', () => {
     const { result } = renderHook(() => useSavedMaterials(), { wrapper: createWrapper() });
     await waitFor(() => expect(result.current.items).toEqual([]));
 
-    const outcome = await act(async () => result.current.toggleSavedAsync({ _id: 'm4' }));
+    await act(async () => { await expect(result.current.toggleSavedAsync({ _id: 'm4' })).rejects.toThrow('failed'); });
+    await waitFor(() => expect(result.current.isSaved('m4')).toBe(false));
+    expect(window.localStorage.getItem(STORAGE_KEY)).toBeNull();
+    expect(result.current.toggleError).toBeTruthy();
+  });
 
-    expect(outcome).toMatchObject({ id: 'm4', saved: true });
-    expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY))).toEqual(['m4']);
-    expect(result.current.toggleError).toBeNull();
+  it('updates the heart before the save request completes', async () => {
+    let finish;
+    const pending = new Promise((resolve) => { finish = resolve; });
+    let saved = false;
+    server.use(
+      http.get('*/api/saved-materials', () => HttpResponse.json({ items: saved ? [{ materialId: 'm6' }] : [] })),
+      http.post('*/api/saved-materials', async () => { await pending; saved = true; return HttpResponse.json({ success: true }); }),
+    );
+    const { result } = renderHook(() => useSavedMaterials(), { wrapper: createWrapper() });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    act(() => result.current.toggleSaved({ _id: 'm6' }));
+    await waitFor(() => expect(result.current.isSaved('m6')).toBe(true));
+    expect(result.current.isToggling).toBe(true);
+    act(() => finish());
+    await waitFor(() => expect(result.current.isToggling).toBe(false));
+    expect(result.current.isSaved('m6')).toBe(true);
   });
 
   it('rejects a toggle when no wallet is connected', async () => {

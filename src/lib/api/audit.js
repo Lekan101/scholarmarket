@@ -1,5 +1,7 @@
+import { logger } from "../logger.js";
 const SAFE_FIELDS = new Set([
   "event",
+  "ipHash",
   "route",
   "method",
   "status",
@@ -22,7 +24,7 @@ export function auditLog(fields) {
     }
   }
 
-  console.info(JSON.stringify(entry));
+  logger.info(entry);
 
   void import("../mongodb.js")
     .then(async ({ getDb }) => {

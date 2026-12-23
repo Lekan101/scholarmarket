@@ -3,7 +3,9 @@ import { xdr, nativeToScVal, Address, Keypair } from "@stellar/stellar-sdk";
 
 vi.mock("@/lib/email", () => ({ sendReceiptIfEligible: vi.fn().mockResolvedValue(undefined) }));
 
-import { runIndexerBatch } from "../stellarIndexer.js";
+vi.mock("@/lib/backend/outbox.js", () => ({ enqueueSideEffect: vi.fn().mockResolvedValue({}) }));
+
+import { runIndexerBatch, reprocessDeadLetters, createJsonRpcEventSource } from "../stellarIndexer.js";
 import { COLLECTIONS } from "@/lib/backend/schemaContracts";
 import { purchaseRefundedRawEvent } from "./fixtures/refundEvents.js";
 
@@ -58,7 +60,13 @@ function createFakeDb() {
   let autoId = 0;
 
   function matches(doc, query) {
-    return Object.entries(query).every(([k, v]) => doc?.[k] === v);
+    return Object.entries(query).every(([k, v]) => {
+      if (k === "$or") return v.some((condition) => matches(doc, condition));
+      if (v && typeof v === "object" && "$exists" in v) return (doc[k] !== undefined) === v.$exists;
+      if (v && typeof v === "object" && "$in" in v) return v.$in.includes(doc[k]);
+      if (v && typeof v === "object" && "$lte" in v) return doc[k] <= v.$lte;
+      return doc?.[k] === v;
+    });
   }
 
   function applyUpdate(doc, update, isInsert) {
@@ -75,6 +83,10 @@ function createFakeDb() {
     const data = collections.get(name);
 
     return {
+      aggregate(pipeline) {
+        const rows = Array.from(data.values()).filter((doc) => matches(doc, pipeline[0].$match));
+        return { toArray: async () => rows.length ? [{ amount: rows.reduce((sum, doc) => sum + BigInt(doc.sellerNetAmount || doc.amount || 0), 0n).toString(), sales: rows.length }] : [] };
+      },
       async insertOne(doc) {
         if (data.has(doc._id)) {
           const err = new Error("E11000 duplicate key error");
@@ -92,7 +104,7 @@ function createFakeDb() {
       },
       find(query = {}) {
         const results = Array.from(data.values()).filter((d) => matches(d, query));
-        return { toArray: async () => results };
+        return { toArray: async () => results, limit: (limit) => ({ toArray: async () => results.slice(0, limit) }) };
       },
       async updateOne(query, update, opts = {}) {
         for (const doc of data.values()) {
@@ -329,5 +341,59 @@ describe("runIndexerBatch – purchase.refunded", () => {
     const [entitlement] = db.collection(COLLECTIONS.entitlementCache)._all();
     expect(entitlement.active).toBe(false);
     expect(enqueue).toHaveBeenCalledTimes(1);
+  });
+});
+
+
+describe("indexer reliability (#84)", () => {
+  it("deduplicates the two purchase event variants and their transaction records", async () => {
+    const db = createFakeDb();
+    const event = purchaseCompletedRawEvent({ id: "completed", purchaseId: 9, materialId: Buffer.alloc(32, 9), buyer: Keypair.random().publicKey(), seller: Keypair.random().publicKey(), asset: Keypair.random().publicKey(), amount: 300 });
+    const purchased = { ...event, id: "purchased", topic: [symbolTopic("material"), symbolTopic("purchased"), ...event.topic.slice(2)] };
+    const result = await runIndexerBatch({ db, eventSource: { getEvents: async () => ({ events: [event, purchased], nextCursor: "end" }) } });
+    expect(result.applied).toBe(2);
+    expect(db.collection(COLLECTIONS.purchases)._all()).toHaveLength(1);
+    expect(db.collection("transactions")._all()).toHaveLength(1);
+    expect(db.collection("creator_balances")._all()[0]).toMatchObject({ amount: "300", sales: 1 });
+  });
+  it("durably queues partial writes and decodes the raw event on retry", async () => {
+    const db = createFakeDb();
+    const originalCollection = db.collection;
+    const purchases = originalCollection(COLLECTIONS.purchases);
+    const update = purchases.updateOne.bind(purchases);
+    let failed = false;
+    purchases.updateOne = async (...args) => { if (!failed) { failed = true; throw new Error("Transient database outage"); } return update(...args); };
+    db.collection = (name) => name === COLLECTIONS.purchases ? purchases : originalCollection(name);
+    const event = purchaseCompletedRawEvent({ id: "retry-me", purchaseId: 3, materialId: Buffer.alloc(32, 3), buyer: Keypair.random().publicKey(), seller: Keypair.random().publicKey(), asset: Keypair.random().publicKey(), amount: 50 });
+    await runIndexerBatch({ db, eventSource: { getEvents: async () => ({ events: [event], nextCursor: "next" }) } });
+    expect(originalCollection(COLLECTIONS.deadLetterEvents)._all()[0]).toMatchObject({ _id: "retry-me", status: "retryable", retryCount: 1 });
+    expect(originalCollection(COLLECTIONS.syncState)._all()[0].cursor).toBe("next");
+    const result = await reprocessDeadLetters(db, { now: new Date(Date.now() + 60000) });
+    expect(result.reprocessed).toEqual([{ id: "retry-me" }]);
+    expect(originalCollection(COLLECTIONS.deadLetterEvents)._all()).toHaveLength(0);
+    expect(purchases._all()).toHaveLength(1);
+    expect(originalCollection(COLLECTIONS.entitlementCache)._all()[0].active).toBe(true);
+  });
+  it("uses a start ledger only for bootstrap and an opaque cursor thereafter", async () => {
+    const fetchImpl = vi.fn(async () => ({ ok: true, json: async () => ({ result: { events: [], cursor: "rpc-cursor", latestLedger: 150 } }) }));
+    const source = createJsonRpcEventSource({ rpcUrl: "https://rpc.example.com", contractId: ["CONE", "CTWO"], fetchImpl, startLedger: 100 });
+    await source.getEvents({ limit: 100 });
+    let body = JSON.parse(fetchImpl.mock.calls[0][1].body);
+    expect(body.params.startLedger).toBe(100);
+    expect(body.params.pagination).toEqual({ limit: 100 });
+    expect(body.params.filters[0]).toMatchObject({ type: "contract", contractIds: ["CONE", "CTWO"] });
+    expect(body.params.filters.every((filter) => filter.topics.length <= 5)).toBe(true);
+    await source.getEvents({ cursor: "rpc-cursor", limit: 100 });
+    body = JSON.parse(fetchImpl.mock.calls[1][1].body);
+    expect(body.params.startLedger).toBeUndefined();
+    expect(body.params.pagination.cursor).toBe("rpc-cursor");
+  });
+  it("does not advance its checkpoint after an RPC failure", async () => {
+    const db = createFakeDb();
+    await expect(runIndexerBatch({ db, eventSource: { getEvents: async () => { throw new Error("RPC offline"); } } })).rejects.toThrow("RPC offline");
+    expect(db.collection(COLLECTIONS.syncState)._all()).toHaveLength(0);
+  });
+  it("rejects an unfiltered event source", () => {
+    expect(() => createJsonRpcEventSource({ rpcUrl: "https://rpc.example.com", contractId: [] })).toThrow(/contract ID/);
   });
 });

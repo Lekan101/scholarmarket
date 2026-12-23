@@ -1,74 +1,33 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import Link from "next/link";
-import { FiBookOpen } from "react-icons/fi";
-import EmptyState from "@/components/common/EmptyState";
+import Modal from "@/components/Modal";
+import CollectionForm from "@/components/collections/CollectionForm";
+import CollectionTotal from "@/components/collections/CollectionTotal";
+import { useCollections } from "@/hooks/api/useCollections";
+import { useWallet } from "@/hooks/useWallet";
 
 export default function CollectionsPage() {
-  const [collections, setCollections] = useState([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    async function fetchCollections() {
-      try {
-        const res = await fetch("/api/collections");
-        if (res.ok) {
-          const data = await res.json();
-          setCollections(data);
-        }
-      } catch (err) {
-        console.error("Failed to fetch collections", err);
-      } finally {
-        setLoading(false);
-      }
-    }
-    fetchCollections();
-  }, []);
-
-  return (
-    <div className="container mx-auto px-4 py-8">
-      <div className="mb-8">
-        <h1 className="text-3xl font-bold mb-2">Learning Collections</h1>
-        <p className="text-gray-600 dark:text-gray-400">
-          Discover curated groups of resources to master new skills.
-        </p>
-      </div>
-
-      {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {[1, 2, 3].map((i) => (
-            <div key={i} className="animate-pulse bg-gray-200 dark:bg-gray-800 rounded-xl h-48"></div>
-          ))}
-        </div>
-      ) : collections.length === 0 ? (
-        <EmptyState
-          icon={<FiBookOpen className="text-3xl text-blue-500" />}
-          title="No collections yet"
-          description="Check back later for curated learning paths, or explore individual materials."
-          headingLevel="h3"
-          primaryAction={{
-            label: "Browse marketplace",
-            href: "/marketplace",
-          }}
-        />
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {collections.map((col) => (
-            <Link key={col._id} href={`/collections/${col._id}`}>
-              <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-xl p-6 hover:shadow-lg hover:border-blue-500 transition-all cursor-pointer h-full flex flex-col">
-                <h3 className="text-xl font-bold mb-2">{col.title}</h3>
-                <p className="text-gray-600 dark:text-gray-400 line-clamp-3 mb-4 flex-grow">
-                  {col.description}
-                </p>
-                <div className="text-sm font-medium text-blue-600 dark:text-blue-400 mt-auto">
-                  {col.materialIds?.length || 0} resources included &rarr;
-                </div>
-              </div>
-            </Link>
-          ))}
-        </div>
-      )}
+  const { isConnected, connect } = useWallet();
+  const { collections, isPending, error, refetch, create } = useCollections();
+  const [creating, setCreating] = useState(false);
+  return <main id="main" className="container mx-auto px-4 py-8">
+    <Link href="/marketplace" className="text-blue-700 underline">Browse marketplace</Link>
+    <div className="my-8 flex flex-wrap items-center justify-between gap-4">
+      <div><h1 className="text-3xl font-bold">My study collections</h1><p className="mt-2 text-gray-600 dark:text-gray-400">Save materials into named study lists and share them with your study group.</p></div>
+      {isConnected && <button onClick={() => setCreating(true)} className="rounded bg-blue-600 px-4 py-2 text-white">New collection</button>}
     </div>
-  );
+    {!isConnected ? <button onClick={connect} className="rounded bg-blue-600 px-4 py-2 text-white">Connect wallet to view collections</button>
+      : isPending ? <p role="status">Loading collections…</p>
+      : error ? <div role="alert">Could not load collections. <button onClick={() => refetch()} className="underline">Retry</button></div>
+      : collections.length === 0 ? <p>No collections yet. Create a study list or save a material from the marketplace.</p>
+      : <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">{collections.map((collection) => <Link key={collection._id} href={`/collections/${collection._id}`} className="space-y-3 rounded-xl border border-gray-200 bg-white p-6 transition hover:border-blue-500 dark:border-gray-700 dark:bg-gray-900">
+        <h2 className="text-xl font-bold">{collection.title}</h2>
+        <p>{collection.description}</p>
+        <p className="text-sm text-gray-500">{collection.materialIds?.length || 0} resources · {collection.visibility === "public" ? "Public" : "Private"}</p>
+        <CollectionTotal materials={collection.materials} />
+      </Link>)}</div>}
+    {creating && <Modal isOpen onClose={() => setCreating(false)} title="New collection"><CollectionForm pending={create.isPending} onCreate={async (values) => { await create.mutateAsync(values); setCreating(false); }} /></Modal>}
+  </main>;
 }

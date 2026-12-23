@@ -41,7 +41,7 @@ export const materialService = {
         body: { name: file.name, mimeType: file.type, size: file.size, kind },
       });
       const payload = new FormData();
-      payload.set('network', 'public');
+      payload.set('network', kind === 'thumbnail' ? 'public' : 'private');
       payload.set('file', file);
       const response = await fetch(signed.url, { method: 'POST', body: payload });
       const result = await response.json();

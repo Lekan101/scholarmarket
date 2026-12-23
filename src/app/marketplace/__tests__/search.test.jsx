@@ -13,6 +13,8 @@ vi.mock("@/components/Navbar", () => ({ default: () => null }));
 vi.mock("@/components/ScrollToTop", () => ({ default: () => null }));
 vi.mock("@/components/materials/RecentlyViewedMaterials", () => ({ default: () => null }));
 vi.mock("@/components/materials/SaveMaterialButton", () => ({ default: () => null }));
+vi.mock("@/hooks/api/usePrefetchMaterial", () => ({ usePrefetchMaterial: () => ({ prefetchOnHover: vi.fn(), prefetchOnVisible: vi.fn() }) }));
+vi.mock("@/hooks/useIntersectionObserver", () => ({ useIntersectionObserver: () => ({ current: null }) }));
 import MarketPage from "../page";
 beforeEach(() => { vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({ subjects: ["Math"] }) })); });
 describe("marketplace search integration", () => {

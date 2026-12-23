@@ -72,6 +72,6 @@ describe("GET /api/market-materials list", () => {
     const body = await (await get("page=1&pageSize=10")).json();
     expect(body).toMatchObject({ page: 1, pageSize: 10, total: 1, totalPages: 1 });
     expect(body.items[0].fileUrl).toBeUndefined();
-    expect(mocks.cacheSet).toHaveBeenCalledWith("market-materials:page=1&pageSize=10", expect.any(Object), 600);
+    expect(mocks.cacheSet).toHaveBeenCalledWith("market-materials:private-v1:page=1&pageSize=10", expect.any(Object), 600);
   });
 });
