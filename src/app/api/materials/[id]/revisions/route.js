@@ -19,69 +19,24 @@ import {
 } from '@/lib/materials/uploadValidation';
 import { applyRevision } from '@/lib/materials/revisions';
 
-const COMPLETED_PURCHASE_STATUSES = ['confirmed', 'settled', 'completed'];
-const NOTIFICATION_BUYER_LIMIT = 200;
-
-/** Collects distinct buyer emails from completed purchases of a material. */
-async function collectBuyerEmails(db, materialId) {
-  const purchases = await db.collection('purchases')
-    .find({ materialId, status: { $in: COMPLETED_PURCHASE_STATUSES } })
-    .project({ buyerAddress: 1, userEmail: 1 })
-    .limit(NOTIFICATION_BUYER_LIMIT)
-    .toArray();
-
-  const emails = new Set();
-  const addressesWithoutEmail = [];
-  for (const purchase of purchases) {
-    if (purchase.userEmail) {
-      emails.add(String(purchase.userEmail).toLowerCase());
-      continue;
-    }
-    const address = normalizeBuyerAddress(purchase.buyerAddress);
-    if (address) addressesWithoutEmail.push(address);
-  }
-
-  if (addressesWithoutEmail.length > 0) {
-    const users = await db.collection('users')
-      .find({
-        $or: addressesWithoutEmail.flatMap((address) => [
-          { walletAddress: address },
-          { walletAddressLower: address.toLowerCase() },
-        ]),
-      })
-      .project({ email: 1 })
-      .limit(NOTIFICATION_BUYER_LIMIT)
-      .toArray();
-    for (const user of users) {
-      if (user.email) emails.add(String(user.email).toLowerCase());
-    }
-  }
-
-  return [...emails];
-}
-
-/** Enqueues one reliable email intent per buyer for a published revision. */
+/** Enqueues one bounded fanout job; the worker pages through all buyers. */
 export async function notifyBuyersOfRevision(db, material, revision, materialId) {
-  const emails = await collectBuyerEmails(db, materialId);
   const sanitizedMaterial = {
     title: material.title,
     _id: material._id,
     materialId: material.materialId || materialId,
   };
-
-  for (const email of emails) {
-    await enqueueSideEffect({
-      sourceAggregate: 'material',
-      sourceId: String(material._id || materialId),
-      intent: {
-        type: 'email',
-        channel: 'material_revision',
-        payload: { email, material: sanitizedMaterial, revision },
-      },
-    });
-  }
-
-  return emails.length;
+  await enqueueSideEffect({
+    db,
+    sourceAggregate: 'material',
+    sourceId: String(material._id || materialId),
+    dedupeKey: `material-revision-fanout:${materialId}:start`,
+    intent: {
+      type: 'material_revision_fanout',
+      payload: { materialId: String(materialId), material: sanitizedMaterial, revision },
+    },
+  });
+  return true;
 }
 
 export async function POST(request, { params }) {
@@ -171,7 +126,7 @@ export async function POST(request, { params }) {
           { $set: published.updates },
         );
 
-        const notified = await notifyBuyersOfRevision(db, material, published.revision, id);
+        await notifyBuyersOfRevision(db, material, published.revision, id);
         await invalidateMarketplaceCache();
 
         auditLog({
@@ -181,7 +136,7 @@ export async function POST(request, { params }) {
           status: 201,
           materialId: id,
           revisionId: published.revision.id,
-          notified,
+          notified: true,
         });
 
         return NextResponse.json({
@@ -189,7 +144,7 @@ export async function POST(request, { params }) {
           revision: published.revision,
           revisions: published.revisions,
           cid: published.updates.cid,
-          notifiedBuyers: notified,
+          revisionNotificationQueued: true,
         }, { status: 201 });
       } catch (err) {
         auditLog({ event: 'revision_failed', route: 'material-revisions', method: 'POST', status: 500, reason: err?.message });

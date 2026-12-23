@@ -3,6 +3,7 @@
 import { useState, useCallback, useEffect, useRef } from "react";
 
 const STORAGE_KEY = "scholarmarket_notifications";
+const WELCOME_DISMISSED_KEY = "scholarmarket_welcome_dismissed";
 
 const WELCOME = {
   id: "welcome-1",
@@ -32,14 +33,12 @@ function saveToStorage(notifications) {
   }
 }
 
-function getInitialNotifications() {
-  const stored = loadFromStorage();
-  if (stored && Array.isArray(stored) && stored.length > 0) {
-    return stored;
+function isWelcomeDismissed() {
+  try {
+    return typeof window !== "undefined" && window.localStorage.getItem(WELCOME_DISMISSED_KEY) === "true";
+  } catch {
+    return false;
   }
-  const initial = [WELCOME];
-  saveToStorage(initial);
-  return initial;
 }
 
 /**
@@ -58,17 +57,24 @@ function getInitialNotifications() {
  * }} The notification state and action methods.
  */
 export function useNotifications() {
-  const [notifications, setNotifications] = useState(getInitialNotifications);
+  // Keep the first render deterministic for SSR and hydration. Browser storage
+  // is read only after mount.
+  const [notifications, setNotifications] = useState([]);
   const isInitialized = useRef(false);
 
-  // Mark as initialized after mount so the sync effect skips the initial render
   useEffect(() => {
+    const stored = loadFromStorage();
+    if (Array.isArray(stored)) {
+      setNotifications(stored);
+    } else if (!isWelcomeDismissed()) {
+      setNotifications([WELCOME]);
+    }
     isInitialized.current = true;
   }, []);
 
   // Sync back to storage only after initial mount initialization has occurred
   useEffect(() => {
-    if (isInitialized.current && notifications.length > 0) {
+    if (isInitialized.current) {
       saveToStorage(notifications);
     }
   }, [notifications]);
@@ -97,6 +103,11 @@ export function useNotifications() {
 
   const clearAll = useCallback(() => {
     saveToStorage([]);
+    try {
+      window.localStorage.setItem(WELCOME_DISMISSED_KEY, "true");
+    } catch {
+      // Silently fail if storage is unavailable
+    }
     setNotifications([]);
   }, []);
 

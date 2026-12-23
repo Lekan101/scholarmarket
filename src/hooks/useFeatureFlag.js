@@ -1,19 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api/apiClient";
 
 export function useFeatureFlag(key, walletAddress) {
-  const [enabled, setEnabled] = useState(false);
-  useEffect(() => {
-    let active = true;
-    apiClient(`/api/flags?key=${encodeURIComponent(key)}&walletAddress=${encodeURIComponent(walletAddress || "")}`)
-      .then(({ flags }) => {
-        const flag = flags?.find((item) => item.key === key);
-        if (active) setEnabled(Boolean(flag?.enabled));
-      })
-      .catch(() => {});
-    return () => { active = false; };
-  }, [key, walletAddress]);
-  return enabled;
+  const query = useQuery({
+    queryKey: ["flags", walletAddress || ""],
+    queryFn: () => apiClient(`/api/flags?walletAddress=${encodeURIComponent(walletAddress || "")}`),
+    staleTime: 60_000,
+    select: ({ flags = [] }) => flags,
+  });
+  return Boolean(query.data?.find((flag) => flag.key === key)?.enabled);
 }

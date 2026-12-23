@@ -1060,6 +1060,17 @@ paths:
                     pageSize: 12
                     total: 50
                     totalPages: 5
+                    facets:
+                      subjects:
+                        - value: "biology"
+                          count: 30
+                      categories:
+                        - value: "science"
+                          count: 50
+                      priceBrackets:
+                        - min: 0
+                          max: 5
+                          count: 50
         "400":
           $ref: "#/components/responses/BadRequest"
         "404":

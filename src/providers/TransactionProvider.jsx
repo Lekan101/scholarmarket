@@ -20,6 +20,7 @@ import {
   TransactionStatus,
   TransactionTone,
 } from "@/lib/transactions/transaction";
+import TransactionToast from "@/components/notifications/TransactionToast";
 
 const TransactionContext = createContext(null);
 
@@ -159,7 +160,7 @@ function ToastViewport({ toasts, dismissToast, onRetry }) {
     <div className="fixed bottom-4 right-4 z-[70] flex w-[min(92vw,22rem)] flex-col gap-3 pointer-events-none">
       <AnimatePresence mode="popLayout">
         {toasts.map((toast) => (
-          <ToastItem
+          <TransactionToast
             key={toast.id}
             toast={toast}
             onDismiss={dismissToast}

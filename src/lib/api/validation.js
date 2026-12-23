@@ -405,6 +405,25 @@ export function parsePagination(searchParams, { defaultPageSize = 12, maxPageSiz
   return { page, pageSize };
 }
 
+/**
+ * Reads an integer query parameter.
+ *
+ * Anything that is not a plain integer, or is below `min`, is rejected with a
+ * ValidationError (400). Values above `max` are clamped to it.
+ */
+export function parseIntegerParam(searchParams, name, { defaultValue, min = 0, max } = {}) {
+  const raw = searchParams.get(name);
+  if (raw === null || raw === "") return defaultValue;
+
+  const value = /^-?\d+$/.test(raw) ? Number(raw) : NaN;
+  if (!Number.isSafeInteger(value) || value < min) {
+    throw new ValidationError(`${name} must be an integer greater than or equal to ${min}`, {
+      field: name,
+    });
+  }
+  return max === undefined ? value : Math.min(value, max);
+}
+
 export function escapeRegExp(value) {
   return sanitizeString(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

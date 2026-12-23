@@ -34,7 +34,9 @@ async function getCreator(address) {
 }
 
 export async function generateMetadata({ params }) {
-  const { address } = await params;
+  const resolvedParams = await params;
+  const address = resolvedParams?.address;
+  if (typeof address !== "string" || !address.trim()) return { title: "Creator not found" };
   const creator = await getCreator(address);
   if (!creator) return { title: "Creator not found" };
   return {
@@ -46,7 +48,9 @@ export async function generateMetadata({ params }) {
 }
 
 export default async function CreatorProfilePage({ params }) {
-  const { address } = await params;
+  const resolvedParams = await params;
+  const address = resolvedParams?.address;
+  if (typeof address !== "string" || !address.trim()) notFound();
   const creator = await getCreator(address);
   if (!creator) notFound();
 

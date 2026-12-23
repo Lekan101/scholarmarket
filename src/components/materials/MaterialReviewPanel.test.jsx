@@ -14,8 +14,8 @@ function renderPanel(props = {}) {
         averageScore: 0,
         feedbackCount: 0,
         moderation: {
-          label: "Basic moderation placeholder",
-          message: "Feedback is published immediately and queued for future moderation review.",
+          label: "Published · may be reviewed by moderators",
+          message: "Feedback is visible and may be reviewed by moderators.",
         },
       }}
       submitFeedback={vi.fn().mockResolvedValue({})}
@@ -25,12 +25,12 @@ function renderPanel(props = {}) {
 }
 
 describe("MaterialReviewPanel", () => {
-  it("renders the empty feedback state and moderation placeholder", () => {
+  it("renders the empty feedback state and moderation status", () => {
     renderPanel();
 
     expect(screen.getByText("No feedback has been published yet.")).toBeInTheDocument();
     expect(screen.getByText("No feedback yet")).toBeInTheDocument();
-    expect(screen.getByText("Basic moderation placeholder")).toBeInTheDocument();
+    expect(screen.getByText("Published · may be reviewed by moderators")).toBeInTheDocument();
   });
 
   it("renders selected stars and typed feedback", () => {

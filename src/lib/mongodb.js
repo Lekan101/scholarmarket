@@ -1,6 +1,7 @@
 // Resolves: Configure efficient MongoDB connection pooling in the Next.js API routes to handle concurrent requests.
 import { cpus } from "node:os";
 import { MongoClient } from "mongodb";
+import { MATERIAL_SEARCH_INDEXES } from "./backend/schemaContracts.js";
 
 const uri = process.env.MONGODB_URI;
 
@@ -98,10 +99,6 @@ async function ensureIndexes(db) {
       { name: "materials_category_price_idx", background: true },
     );
     await materials.createIndex(
-      { title: "text", description: "text" },
-      { name: "materials_text_idx", background: true },
-    );
-    await materials.createIndex(
       { category: 1, price: 1, title: 1, description: 1 },
       { name: "materials_search_compound_idx", background: true },
     );
@@ -162,6 +159,11 @@ async function ensureIndexes(db) {
       { createdAt: 1 },
       { name: "idempotency_createdAt_ttl_idx", expireAfterSeconds: 86400, background: true },
     );
+
+    // Last, because this fails until the migration has removed the older text index.
+    for (const { keys, options } of MATERIAL_SEARCH_INDEXES) {
+      await materials.createIndex(keys, options);
+    }
 
     console.log("MongoDB indexes ensured successfully.");
   } catch (error) {

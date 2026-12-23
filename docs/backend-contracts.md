@@ -215,10 +215,13 @@ Request:
 
 - `page`: optional positive number.
 - `pageSize`: optional positive number capped at 50.
+- `search`: optional words to look for in the title, tags, subject, author and descriptions. Every word is required. When nothing matches, the search is repeated with partial and misspelled words replaced by the closest word in the catalog (at most one typo per word).
+- `sortBy`: optional. A search without `sortBy` is ordered by relevance, everything else by newest.
 
 Response:
 
-- `{ items, page, pageSize, total, totalPages }`.
+- `{ items, page, pageSize, total, totalPages, facets }`.
+- `facets`: `{ subjects, categories, priceBrackets }`, counted over every material that matches the active filters, not only the current page. Subjects and categories are `{ value, count }`; price brackets are `{ min, max, count }` with `max` exclusive and `null` for the open-ended bracket.
 
 ## Schema Change Rules
 

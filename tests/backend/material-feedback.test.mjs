@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  feedbackModerationPlaceholder,
+  feedbackModerationStatus,
   isCreatorFeedback,
   sanitizeFeedback,
   summarizeFeedback,
@@ -51,7 +51,7 @@ describe("material feedback helpers", () => {
     });
   });
 
-  it("sanitizes feedback and exposes the moderation placeholder", () => {
+  it("sanitizes feedback and exposes the moderation status", () => {
     assert.deepEqual(
       sanitizeFeedback({
         _id: "abc123",
@@ -77,6 +77,6 @@ describe("material feedback helpers", () => {
       }
     );
 
-    assert.equal(feedbackModerationPlaceholder().status, "pending_review");
+    assert.equal(feedbackModerationStatus().status, "pending_review");
   });
 });

@@ -61,6 +61,7 @@ export async function POST(request) {
         const material = await db.collection("materials").findOne({
           _id: new ObjectId(materialId),
           visibility: "public",
+          deletedAt: null,
         });
 
         if (!material) {

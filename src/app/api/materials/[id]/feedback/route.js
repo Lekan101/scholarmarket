@@ -8,7 +8,7 @@ import { withApiHardening } from "@/lib/api/hardening";
 import { getDb } from "@/lib/mongodb";
 import {
   FEEDBACK_COLLECTION,
-  feedbackModerationPlaceholder,
+  feedbackModerationStatus,
   isCreatorFeedback,
   sanitizeFeedback,
   summarizeFeedback,
@@ -101,7 +101,7 @@ export async function GET(request, { params }) {
         return NextResponse.json({
           items: items.map(sanitizeFeedback),
           ...summary,
-          moderation: feedbackModerationPlaceholder(),
+          moderation: feedbackModerationStatus(),
         });
       } catch (err) {
         auditLog({ event: "material_feedback_list_failed", route: "materials.feedback", method: "GET", status: 500, reason: err.message });
@@ -176,7 +176,7 @@ export async function POST(request, { params }) {
           feedback: sanitizeFeedback(savedFeedback),
           averageScore,
           feedbackCount,
-          moderation: feedbackModerationPlaceholder(),
+          moderation: feedbackModerationStatus(),
         });
       } catch (err) {
         if (err.name === "ValidationError") {

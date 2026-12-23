@@ -8,6 +8,7 @@
  */
 
 import {
+  getWorkflow,
   getWorkflowsNeedingReconciliation,
   updateWorkflowState,
   confirmWorkflow,
@@ -18,6 +19,7 @@ import {
 } from "./workflowOrchestrator";
 import { getDb } from "@/lib/mongodb";
 import { COLLECTIONS } from "./schemaContracts";
+import { logger } from "../logger.js";
 
 // Configuration
 const CONFIG = {
@@ -185,6 +187,60 @@ async function reconcileTransaction(workflow) {
 }
 
 /**
+ * Process one workflow with the handler for its type
+ * @param {Object} workflow - Workflow record
+ */
+async function processWorkflow(workflow) {
+  if (workflow.type === WORKFLOW_TYPES.MATERIAL_REGISTRATION) {
+    await processMaterialRegistration(workflow);
+  } else if (workflow.type === WORKFLOW_TYPES.PURCHASE) {
+    await processPurchase(workflow);
+  } else {
+    throw new Error(`Unknown workflow type: ${workflow.type}`);
+  }
+}
+
+/**
+ * Reconcile workflows once and report what happened to each of them.
+ *
+ * Confirmed workflows are left alone: running them again could only add retries
+ * and push a finished workflow back to needs_reconciliation.
+ *
+ * @param {Array<Object>} workflows - Workflow records
+ * @returns {Promise<Array<Object>>} One result per workflow
+ */
+export async function reconcileWorkflows(workflows) {
+  const results = [];
+
+  for (const workflow of workflows) {
+    const result = {
+      workflowId: workflow._id.toString(),
+      type: workflow.type,
+      previousState: workflow.state,
+      state: workflow.state,
+      changed: false,
+    };
+
+    if (workflow.state !== WORKFLOW_STATES.CONFIRMED) {
+      try {
+        await processWorkflow(workflow);
+        const updated = await getWorkflow(workflow._id);
+        result.state = updated?.state ?? workflow.state;
+        result.changed = result.state !== result.previousState;
+        if (!result.changed && updated?.retryError) result.reason = updated.retryError;
+      } catch (error) {
+        logger.error({ err: error, workflowId: result.workflowId }, "Workflow reconciliation failed");
+        result.failed = true;
+      }
+    }
+
+    results.push(result);
+  }
+
+  return results;
+}
+
+/**
  * Main worker loop
  */
 export async function runWorker() {
@@ -206,13 +262,7 @@ export async function runWorker() {
 
       for (const workflow of workflows) {
         try {
-          if (workflow.type === WORKFLOW_TYPES.MATERIAL_REGISTRATION) {
-            await processMaterialRegistration(workflow);
-          } else if (workflow.type === WORKFLOW_TYPES.PURCHASE) {
-            await processPurchase(workflow);
-          } else {
-            console.warn(`[Worker] Unknown workflow type: ${workflow.type}`);
-          }
+          await processWorkflow(workflow);
         } catch (error) {
           console.error(`[Worker] Error processing workflow ${workflow._id}:`, error);
         }

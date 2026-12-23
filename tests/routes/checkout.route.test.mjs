@@ -245,8 +245,8 @@ describe("checkout routes", () => {
       ]);
       assert.equal(globalThis.__checkoutTest.taxCalls[0].amount, 20);
       assert.equal(globalThis.__checkoutTest.inserted.length, 1);
-      assert.equal(globalThis.__checkoutTest.inserted[0].doc.originalAmount, 20);
-      assert.equal(body.checkout.originalAmount, 20);
+      assert.equal(globalThis.__checkoutTest.inserted[0].doc.originalAmount, "20.0000000");
+      assert.equal(body.checkout.originalAmount, "20.0000000");
     });
 
     it("applies a valid discount", async () => {
@@ -264,7 +264,7 @@ describe("checkout routes", () => {
       assert.equal(response.status, 201);
       assert.equal(globalThis.__checkoutTest.taxCalls[0].amount, 15);
       assert.equal(globalThis.__checkoutTest.inserted[0].doc.discountPercentage, 25);
-      assert.equal(globalThis.__checkoutTest.inserted[0].doc.discountAmount, 5);
+      assert.equal(globalThis.__checkoutTest.inserted[0].doc.discountAmount, "5.0000000");
     });
 
     it("rejects a buyer with no Horizon trustline", async () => {

@@ -186,7 +186,7 @@ describe("profile data rights routes", () => {
       assert.equal(response.status, 200);
       const archive = await response.json();
 
-      assert.equal(archive.format, "eduvault.profile-export.v1");
+      assert.equal(archive.format, "scholarmarket.profile-export.v1");
       assert.equal(archive.profile.email, "creator@example.com");
       assert.equal(archive.purchases.length, 1);
       assert.equal(archive.notes.length, 1);
@@ -249,7 +249,7 @@ describe("profile data rights routes", () => {
       assert.equal(body.financialRecordsRetained, true);
 
       const user = globalThis.__profileTest.userDoc;
-      assert.equal(user.email, "deleted-u1@deleted.eduvault.invalid");
+      assert.equal(user.email, "deleted-u1@deleted.scholarmarket.invalid");
       assert.equal(user.fullName, "Deleted user");
       assert.equal(user.bio, undefined);
       assert.equal(user.twitterUrl, undefined);

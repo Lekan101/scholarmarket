@@ -48,7 +48,7 @@ export async function getFlag(key, { walletAddress } = {}) {
   const override = process.env[envName(key)];
   if (override !== undefined) return override === "true";
   const cached = cache.get(key);
-  if (!cached || cached.expiresAt < Date.now()) {
+  if (!cached || cached.expiresAt <= Date.now()) {
     const db = await getDb();
     const flag = await db.collection("feature_flags").findOne({ key });
     cache.set(key, { flag, expiresAt: Date.now() + CACHE_TTL_MS });

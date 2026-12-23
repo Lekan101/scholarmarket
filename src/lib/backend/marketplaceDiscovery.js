@@ -30,7 +30,7 @@ const CONTENT_TYPE_PATTERNS = {
 
 const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
 
-function sanitizeString(value, { maxLength = 5000 } = {}) {
+export function sanitizeString(value, { maxLength = 5000 } = {}) {
   if (value === undefined || value === null) return "";
   return String(value).replace(CONTROL_CHARS, "").trim().slice(0, maxLength);
 }
@@ -78,7 +78,29 @@ function buildContentTypeQuery(value) {
   };
 }
 
-export function buildMarketplaceDiscoveryQuery(searchParams, { now = new Date() } = {}) {
+/**
+ * Turns user input into a `$text` search string. Several words are quoted, which
+ * makes all of them required. A single word is not, so other forms of it match
+ * too. Quotes and a leading "-" from the user have no special meaning.
+ */
+export function buildTextSearch(search) {
+  const words = search
+    .replace(/["\\]/g, " ")
+    .split(/\s+/)
+    .map((word) => word.replace(/^-+/, ""))
+    .filter(Boolean);
+  return words.length > 1 ? words.map((word) => `"${word}"`).join(" ") : (words[0] ?? "");
+}
+
+/**
+ * `searchMode` selects how the `search` parameter is matched:
+ * - "regex": the whole phrase as a substring (default)
+ * - "text": every word, through the materials text index
+ */
+export function buildMarketplaceDiscoveryQuery(
+  searchParams,
+  { now = new Date(), searchMode = "regex" } = {}
+) {
   const query = {
     visibility: "public",
     deletedAt: null,
@@ -90,7 +112,10 @@ export function buildMarketplaceDiscoveryQuery(searchParams, { now = new Date() 
   const andClauses = [];
 
   const search = sanitizeString(searchParams.get("search"), { maxLength: 120 });
-  if (search) {
+  if (search && searchMode === "text") {
+    const text = buildTextSearch(search);
+    if (text) query.$text = { $search: text };
+  } else if (search) {
     const regex = new RegExp(escapeRegExp(search), "i");
     andClauses.push({
       $or: [

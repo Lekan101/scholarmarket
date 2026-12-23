@@ -1,6 +1,8 @@
 "use client";
 
-import { useReducer, useCallback } from "react";
+import { useReducer, useCallback, useEffect, useState } from "react";
+
+const ONBOARDING_STORAGE_KEY = "scholarmarket:onboarding";
 
 export const initialOnboardingState = {
   step: 0,
@@ -19,6 +21,12 @@ export const initialOnboardingState = {
 
 export function onboardingReducer(state, action) {
   switch (action.type) {
+    case "HYDRATE":
+      return {
+        ...state,
+        ...action.state,
+        formErrors: {},
+      };
     case "SET_STEP":
       return {
         ...state,
@@ -89,6 +97,43 @@ export function submitOnboarding({ formData, walletAddress, createProfile }) {
 
 export function useOnboardingReducer(steps) {
   const [state, dispatch] = useReducer(onboardingReducer, initialOnboardingState);
+  const [isHydrated, setIsHydrated] = useState(false);
+
+  useEffect(() => {
+    try {
+      const saved = window.sessionStorage.getItem(ONBOARDING_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        dispatch({
+          type: "HYDRATE",
+          state: {
+            ...initialOnboardingState,
+            ...parsed,
+            formData: {
+              ...initialOnboardingState.formData,
+              ...(parsed.formData || {}),
+            },
+          },
+        });
+      }
+    } catch {
+      window.sessionStorage.removeItem(ONBOARDING_STORAGE_KEY);
+    } finally {
+      setIsHydrated(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isHydrated) return;
+    window.sessionStorage.setItem(
+      ONBOARDING_STORAGE_KEY,
+      JSON.stringify({
+        step: state.step,
+        accountType: state.accountType,
+        formData: state.formData,
+      }),
+    );
+  }, [isHydrated, state.step, state.accountType, state.formData]);
 
   const setStep = useCallback((step) => {
     dispatch({ type: "SET_STEP", step });

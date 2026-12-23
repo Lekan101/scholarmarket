@@ -1,7 +1,7 @@
 import { ObjectId } from "mongodb";
 import { escapeRegExp } from "@/lib/api/validation";
 
-const NO_MATCH = { __eduvaultNoMatch: true };
+const NO_MATCH = { __scholarmarketNoMatch: true };
 
 function unique(values) {
   return [...new Set(values.filter(Boolean).map((value) => String(value)))];

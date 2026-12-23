@@ -95,10 +95,10 @@ export function sanitizeFeedback(feedback = {}) {
   };
 }
 
-export function feedbackModerationPlaceholder() {
+export function feedbackModerationStatus() {
   return {
     status: "pending_review",
-    label: "Basic moderation placeholder",
-    message: "Feedback is published immediately and queued for future moderation review.",
+    label: "Published · may be reviewed by moderators",
+    message: "Feedback is visible and may be reviewed by moderators.",
   };
 }

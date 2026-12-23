@@ -12,7 +12,6 @@
  *   await incrementPromoUsage(db, code, buyerAddress);
  */
 
-import { marketplaceListings } from '../marketplace/listings.js';
 import { validatePromoCode, PROMO_REJECTION } from './promoService.js';
 
 let ObjectIdClass = null;
@@ -20,55 +19,39 @@ try {
   import('mongodb').then((m) => { ObjectIdClass = m.ObjectId; }).catch(() => {});
 } catch (e) {}
 
-// ── findMaterial (unchanged public API) ───────────────────────────────────────
+// ── findMaterial ──────────────────────────────────────────────────────────────
 
+/**
+ * Look up a material for checkout pricing. Reads MongoDB only: checkout prices
+ * must never come from bundled demo data, so a material that is not in the
+ * database is reported as not found (null) and database errors propagate.
+ */
 export async function findMaterial(materialId, db = null) {
   if (!materialId) return null;
 
-  if (db || globalThis._mongoClientPromise) {
+  const activeDb = db || (await (await import('../mongodb.js')).getDb());
+  const materials = activeDb.collection('materials');
+
+  let doc = null;
+  if (ObjectIdClass) {
     try {
-      const activeDb = db || (await (await import('../mongodb.js')).getDb());
-      let doc = null;
-      if (ObjectIdClass) {
-        try {
-          doc = await activeDb.collection('materials').findOne({ _id: new ObjectIdClass(materialId) });
-        } catch (e) {}
-      }
-      if (!doc) {
-        doc = await activeDb.collection('materials').findOne({ _id: materialId });
-      }
-      if (doc) {
-        return {
-          id: doc._id.toString(),
-          title: doc.title,
-          price: doc.price,
-          userAddress: doc.userAddress || doc.authorAddress || null,
-          creatorAddress: doc.userAddress || doc.authorAddress || null,
-        };
-      }
+      doc = await materials.findOne({ _id: new ObjectIdClass(materialId) });
     } catch (e) {
-      if (!db) console.warn('Database lookup failed for material:', e?.message || e);
+      // Not a valid ObjectId; fall through to a string _id lookup.
     }
   }
-
-  const listing = marketplaceListings.find((l) => l.id === materialId);
-  if (listing) {
-    let price = 0;
-    if (typeof listing.price === 'string') {
-      price = parseFloat(listing.price.split(' ')[0]) || 0;
-    } else if (typeof listing.price === 'number') {
-      price = listing.price;
-    }
-    return {
-      id: listing.id,
-      title: listing.title,
-      price,
-      userAddress: listing.userAddress || listing.author?.walletAddress || null,
-      creatorAddress: listing.userAddress || listing.author?.walletAddress || null,
-    };
+  if (!doc) {
+    doc = await materials.findOne({ _id: materialId });
   }
+  if (!doc) return null;
 
-  return null;
+  return {
+    id: doc._id.toString(),
+    title: doc.title,
+    price: doc.price,
+    userAddress: doc.userAddress || doc.authorAddress || null,
+    creatorAddress: doc.userAddress || doc.authorAddress || null,
+  };
 }
 
 // ── verifyDiscount ────────────────────────────────────────────────────────────

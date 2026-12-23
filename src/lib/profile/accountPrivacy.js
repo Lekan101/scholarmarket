@@ -81,7 +81,7 @@ export function buildReviewerQuery(addresses, ids = []) {
 
 export function buildProfileExport(user, collections = {}, exportedAt = new Date()) {
   return {
-    format: "eduvault.profile-export.v1",
+    format: "scholarmarket.profile-export.v1",
     exportedAt: exportedAt.toISOString(),
     profile: sanitizeExportedProfile(user),
     purchases: toJson(collections.purchases || []),
@@ -101,7 +101,7 @@ export function buildAnonymizedProfileUpdate(userId, now = new Date()) {
       fullName: "Deleted user",
       displayName: "Deleted user",
       walletAddress: `deleted:${suffix}`,
-      email: `deleted-${suffix}@deleted.eduvault.invalid`,
+      email: `deleted-${suffix}@deleted.scholarmarket.invalid`,
       notificationPreferences: {
         receipts: true,
         reviews: false,

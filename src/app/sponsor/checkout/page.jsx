@@ -1,64 +1,40 @@
-"use client";
+import { getFlag } from "@/lib/features/flags";
+import { calculateDynamicFee } from "@/lib/stellar/checkoutService";
+import SponsorCheckoutClient from "./SponsorCheckoutClient";
+import "./checkout.css";
 
-import React, { useState } from 'react';
-import BulkAddressInput from './BulkAddressInput';
-import GasEstimator from './GasEstimator';
-import './checkout.css';
-import useConfirm from '@/hooks/useConfirm';
-import { useToast } from '@/hooks/useToast';
+export default async function SponsorCheckoutPage() {
+  let enabled = false;
+  try {
+    enabled = await getFlag("sponsor_checkout");
+  } catch {
+    enabled = false;
+  }
 
-/**
- * SponsorCheckout – page component for sponsoring students.
- * Allows bulk entry of Stellar wallet addresses (CSV upload or manual list),
- * validates them client‑side, estimates total transaction volume and Stellar gas
- * costs, and submits the sponsorship.
- */
-export default function SponsorCheckout() {
-  const [addresses, setAddresses] = useState([]);
-  const [valid, setValid] = useState(false);
-  const [gasInfo, setGasInfo] = useState({ totalTx: 0, gasCost: 0 });
-  const [submitting, setSubmitting] = useState(false);
-  const { confirm, dialog } = useConfirm();
-  const toast = useToast();
+  if (!enabled) {
+    return (
+      <section className="sponsor-checkout">
+        <h2 className="title">Sponsor a Student - Scholarship Checkout</h2>
+        <p>Coming soon. Sponsor checkout is not currently available.</p>
+      </section>
+    );
+  }
 
-  const handleAddressesChange = (list) => {
-    setAddresses(list);
-    const allValid = list.every(addr => /^G[A-Z2-7]{55}$/.test(addr.trim()));
-    setValid(allValid && list.length > 0);
-    // Simple mock estimation: each address = 1 transaction, gas = 0.00001 XLM per tx
-    const totalTx = list.length;
-    const gasCost = totalTx * 0.00001;
-    setGasInfo({ totalTx, gasCost });
-  };
+  let feeStroops = null;
+  try {
+    ({ feeStroops } = await calculateDynamicFee());
+  } catch {
+    feeStroops = null;
+  }
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (!valid) return;
-    const confirmed = await confirm({
-      title: 'Confirm sponsorship',
-      description: `Sponsor ${addresses.length} students. Estimated gas: ${gasInfo.gasCost} XLM`,
-      confirmLabel: 'Sponsor',
-    });
-    if (!confirmed) return;
-    setSubmitting(true);
-    try {
-      toast.show({ title: 'Sponsorship submitted', message: `Sponsoring ${addresses.length} students`, type: 'success' });
-    } finally {
-      setSubmitting(false);
-    }
-  };
+  if (!feeStroops) {
+    return (
+      <section className="sponsor-checkout">
+        <h2 className="title">Sponsor a Student - Scholarship Checkout</h2>
+        <p>Coming soon. Sponsorship fees are temporarily unavailable.</p>
+      </section>
+    );
+  }
 
-  return (
-    <section className="sponsor-checkout">
-      {dialog}
-      <h2 className="title">Sponsor a Student – Scholarship Checkout</h2>
-      <form onSubmit={handleSubmit} className="checkout-form">
-        <BulkAddressInput onChange={handleAddressesChange} />
-        <GasEstimator totalTx={gasInfo.totalTx} gasCost={gasInfo.gasCost} />
-        <button type="submit" className="submit-btn" disabled={!valid || submitting}>
-          Confirm Sponsorship
-        </button>
-      </form>
-    </section>
-  );
+  return <SponsorCheckoutClient feeStroops={feeStroops} />;
 }

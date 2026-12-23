@@ -56,7 +56,7 @@ export async function GET(request) {
         });
 
         const response = NextResponse.json(archive);
-        response.headers.set("Content-Disposition", 'attachment; filename="eduvault-profile-export.json"');
+        response.headers.set("Content-Disposition", 'attachment; filename="scholarmarket-profile-export.json"');
         response.headers.set("Cache-Control", "no-store");
         return response;
       } catch (error) {

@@ -5,7 +5,7 @@ import { NextResponse } from "next/server";
 import { auditLog } from "@/lib/api/audit";
 import { withApiHardening } from "@/lib/api/hardening";
 import { parsePagination } from "@/lib/api/validation";
-import { buildMarketplaceDiscoveryQuery, buildMarketplaceSort } from "@/lib/backend/marketplaceDiscovery";
+import { searchMaterials } from "@/lib/backend/materialSearch";
 import { getDb } from "@/lib/mongodb";
 import { ObjectId } from "mongodb";
 import { cacheGet, cacheSet } from "@/lib/cache/redis";
@@ -36,7 +36,7 @@ export async function GET(request) {
   return withApiHardening(
     request,
     { route: "market-materials", rateLimit: { limit: 120, windowMs: 60_000 } },
-    async () => {
+    async (requestLogger) => {
   try {
     const db = await getDb();
 
@@ -77,23 +77,17 @@ export async function GET(request) {
       });
     }
 
-    const query = buildMarketplaceDiscoveryQuery(url.searchParams);
-    const sort = buildMarketplaceSort(url.searchParams.get("sortBy"));
-
-    const total = await db.collection("materials").countDocuments(query);
-    const items = await db
-      .collection("materials")
-      .find(query)
-      .sort(sort)
-      .skip((page - 1) * pageSize)
-      .limit(pageSize)
-      .toArray();
+    const { items, total, facets } = await searchMaterials(db, url.searchParams, {
+      page,
+      pageSize,
+      logger: requestLogger,
+    });
 
     const normalized = items.map(sanitizeMaterial);
 
     const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
-    const payload = { items: normalized, page, pageSize, total, totalPages };
+    const payload = { items: normalized, page, pageSize, total, totalPages, facets };
     await cacheSet(cacheKey, payload, 600);
 
     return withReadCache(request, payload, {

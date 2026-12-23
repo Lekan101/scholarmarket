@@ -26,6 +26,7 @@ function normalizeReview(review, index) {
     verifiedBuyer: Boolean(review.verifiedBuyer || review.verified || review.hasVerifiedPurchase),
     moderationStatus: review.moderationStatus || "pending_review",
     createdAt: review.createdAt || review.date || new Date().toISOString(),
+    helpfulCount: Number(review.helpfulCount || review.helpful || 0),
   };
 }
 
@@ -78,8 +79,8 @@ function ModerationNotice({ moderation }) {
       <div className="flex items-start gap-2">
         <FaShieldAlt className="mt-0.5 shrink-0" aria-hidden="true" />
         <div>
-          <p className="font-semibold">{moderation?.label || "Basic moderation placeholder"}</p>
-          <p className="mt-1">{moderation?.message || "Feedback is published immediately and queued for future moderation review."}</p>
+          <p className="font-semibold">{moderation?.label || "Published · may be reviewed by moderators"}</p>
+          <p className="mt-1">{moderation?.message || "Feedback is visible and may be reviewed by moderators."}</p>
         </div>
       </div>
     </div>
@@ -103,11 +104,33 @@ export function MaterialReviewPanelView({
   const [errors, setErrors] = useState({});
   const [successMessage, setSuccessMessage] = useState("");
   const [reviewPage, setReviewPage] = useState(1);
+  const [ratingFilter, setRatingFilter] = useState("all");
+  const [sortOrder, setSortOrder] = useState("newest");
+  const [helpfulVotes, setHelpfulVotes] = useState({});
 
   const reviews = useMemo(() => {
     const source = Array.isArray(feedbackData?.items) ? feedbackData.items : initialReviews;
     return source.map(normalizeReview);
   }, [feedbackData?.items, initialReviews]);
+
+  const ratingBreakdown = useMemo(() => {
+    return [5, 4, 3, 2, 1].map((rating) => {
+      const count = reviews.filter((review) => review.rating === rating).length;
+      return { rating, count, percentage: reviews.length ? (count / reviews.length) * 100 : 0 };
+    });
+  }, [reviews]);
+
+  const visibleReviews = useMemo(() => {
+    const filtered = ratingFilter === "all"
+      ? [...reviews]
+      : reviews.filter((review) => review.rating === Number(ratingFilter));
+    return filtered.sort((a, b) => {
+      if (sortOrder === "helpful") {
+        return (b.helpfulCount + (helpfulVotes[b.id] ? 1 : 0)) - (a.helpfulCount + (helpfulVotes[a.id] ? 1 : 0));
+      }
+      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    });
+  }, [reviews, ratingFilter, sortOrder, helpfulVotes]);
 
   const hasEntitlement = entitlement === undefined
     ? true
@@ -119,8 +142,8 @@ export function MaterialReviewPanelView({
   );
   const feedbackCount = Number(feedbackData?.feedbackCount ?? reviews.length) || 0;
   const reviewPageSize = 5;
-  const totalReviewPages = Math.max(1, Math.ceil(reviews.length / reviewPageSize));
-  const paginatedReviews = reviews.slice((reviewPage - 1) * reviewPageSize, reviewPage * reviewPageSize);
+  const totalReviewPages = Math.max(1, Math.ceil(visibleReviews.length / reviewPageSize));
+  const paginatedReviews = visibleReviews.slice((reviewPage - 1) * reviewPageSize, reviewPage * reviewPageSize);
 
   useEffect(() => {
     if (reviewPage > totalReviewPages) {
@@ -186,6 +209,17 @@ export function MaterialReviewPanelView({
             <p className="mt-3 text-sm text-slate-600">
               {feedbackCount === 0 ? "No feedback yet" : `${feedbackCount} feedback score${feedbackCount === 1 ? "" : "s"}`}
             </p>
+            <div className="mt-4 space-y-2" aria-label="Rating breakdown">
+              {ratingBreakdown.map(({ rating, count, percentage }) => (
+                <div key={rating} className="grid grid-cols-[24px_1fr_36px] items-center gap-2 text-xs text-slate-600">
+                  <span>{rating}★</span>
+                  <div className="h-2 overflow-hidden rounded-full bg-slate-200">
+                    <div className="h-full rounded-full bg-amber-400" style={{ width: `${percentage}%` }} />
+                  </div>
+                  <span className="text-right">{count}</span>
+                </div>
+              ))}
+            </div>
           </div>
 
           <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-5">
@@ -267,6 +301,18 @@ export function MaterialReviewPanelView({
 
         <div className="min-w-0">
           <h3 className="text-lg font-semibold text-slate-950">Feedback history</h3>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <label className="sr-only" htmlFor="review-rating-filter">Filter reviews by rating</label>
+            <select id="review-rating-filter" value={ratingFilter} onChange={(event) => { setRatingFilter(event.target.value); setReviewPage(1); }} className="rounded-lg border border-slate-200 px-3 py-2 text-sm">
+              <option value="all">All ratings</option>
+              {[5, 4, 3, 2, 1].map((value) => <option key={value} value={value}>{value} stars</option>)}
+            </select>
+            <label className="sr-only" htmlFor="review-sort">Sort reviews</label>
+            <select id="review-sort" value={sortOrder} onChange={(event) => setSortOrder(event.target.value)} className="rounded-lg border border-slate-200 px-3 py-2 text-sm">
+              <option value="newest">Newest</option>
+              <option value="helpful">Most helpful</option>
+            </select>
+          </div>
           {feedbackLoading ? (
             <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 px-5 py-10 text-center">
               <p className="font-semibold text-slate-800">Loading feedback...</p>
@@ -311,6 +357,12 @@ export function MaterialReviewPanelView({
                         Verified buyer
                       </span>
                     )}
+                    <div className="mt-4 flex items-center gap-2 text-xs text-slate-500">
+                      <span>Was this helpful?</span>
+                      <button type="button" onClick={() => setHelpfulVotes((current) => ({ ...current, [review.id]: current[review.id] ? undefined : true }))} className="rounded-lg border border-slate-200 px-2 py-1 hover:bg-slate-50" aria-pressed={Boolean(helpfulVotes[review.id])}>
+                        Yes · {review.helpfulCount + (helpfulVotes[review.id] ? 1 : 0)}
+                      </button>
+                    </div>
                   </li>
                 ))}
               </ol>

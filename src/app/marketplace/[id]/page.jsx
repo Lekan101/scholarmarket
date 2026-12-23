@@ -12,15 +12,16 @@ import Web3ErrorBoundary from "@/components/web3/Web3ErrorBoundary";
 import { trackRecentlyViewed } from "@/hooks/useRecentlyViewed";
 import RecommendedMaterials from "@/components/materials/RecommendedMaterials";
 import { useWallet } from "@/hooks/useWallet";
+import { getDynamicSegment } from "@/lib/dynamicParams";
 import { NETWORK_PASSPHRASE } from "@/lib/config/chain";
 import MaterialHero from "./components/MaterialHero";
 import MaterialPreview from "./components/MaterialPreview";
 import MaterialReviews from "./components/MaterialReviews";
 import MaterialPurchasePanel, { ReportModal } from "./components/MaterialPurchasePanel";
 
-export default function MaterialDetailsPage() {
-	const params = useParams();
-	const id = String(params.id);
+function MaterialDetailsContent({ id }) {
+	// Dynamic segment content is isolated here so missing params can not-found
+	// before any of the page's hooks run.
 	const [showBuyModal, setShowBuyModal] = useState(false);
 	const [showReportModal, setShowReportModal] = useState(false);
 	const [downloadError, setDownloadError] = useState(null);
@@ -183,4 +184,11 @@ export default function MaterialDetailsPage() {
 			/>
 		</>
 	);
+}
+
+export default function MaterialDetailsPage() {
+	const params = useParams();
+	const id = getDynamicSegment(params, "id");
+	if (!id) notFound();
+	return <MaterialDetailsContent id={id} />;
 }

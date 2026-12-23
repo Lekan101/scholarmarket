@@ -12,7 +12,7 @@ describe("sponsor checkout inputs", () => {
   });
 
   it("calculates and formats fee estimates to seven decimals", () => {
-    render(<GasEstimator totalTx={3} />);
+    render(<GasEstimator totalTx={3} gasCost={3 * (100 / 10_000_000)} />);
     expect(screen.getByText(/0\.0000300 XLM/)).toBeInTheDocument();
   });
 });

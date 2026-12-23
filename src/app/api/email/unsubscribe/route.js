@@ -2,22 +2,30 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/lib/mongodb";
 import { withApiHardening } from "@/lib/api/hardening";
 import { verifyUnsubscribeToken, UNSUBSCRIBE_CATEGORIES } from "@/lib/email/templates/unsubscribe";
+import { appUrl } from "@/lib/email/templates/layout";
 
 export const runtime = "nodejs";
 
-function confirmationPage(label) {
+export const UNSUBSCRIBE_CATEGORY_LABELS = Object.freeze({
+  [UNSUBSCRIBE_CATEGORIES.REMINDERS]: "inactivity reminder",
+  [UNSUBSCRIBE_CATEGORIES.PRODUCT_UPDATES]: "product update",
+});
+
+export function categoryLabel(category) {
+  return UNSUBSCRIBE_CATEGORY_LABELS[category] || "email";
+}
+
+function confirmationPage(label, token, undo) {
   return `<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"/><title>Unsubscribed</title></head>
 <body style="font-family:sans-serif;max-width:560px;margin:48px auto;padding:24px;color:#111827;">
   <h1>You're unsubscribed</h1>
   <p>You will no longer receive ${label} emails from ScholarMarket.</p>
+  ${undo ? "" : `<p><a href="/api/email/unsubscribe?token=${encodeURIComponent(token)}&undo=1">Undo this change</a></p>`}
+  <p><a href="${appUrl()}/dashboard/settings">Manage notification preferences</a></p>
 </body>
 </html>`;
-}
-
-function categoryLabel(category) {
-  return category === UNSUBSCRIBE_CATEGORIES.REMINDERS ? "inactivity reminder" : "product update";
 }
 
 /**
@@ -35,6 +43,7 @@ async function processUnsubscribe(request, logger) {
   try {
     const db = await getDb();
     const email = payload.email;
+    const undo = request.nextUrl.searchParams.get("undo") === "1";
     const user = await db.collection("users").findOne({
       $or: [{ email }, { emailLower: email.toLowerCase() }],
     });
@@ -45,15 +54,15 @@ async function processUnsubscribe(request, logger) {
         { _id: user._id },
         {
           $set: {
-            notificationPreferences: { ...current, [payload.category]: false },
+            notificationPreferences: { ...current, [payload.category]: undo ? true : false },
             notificationPreferencesUpdatedAt: new Date(),
           },
         }
       );
-      logger.info({ category: payload.category }, "Processed unsubscribe");
+      logger.info({ category: payload.category, undo }, "Processed unsubscribe preference");
     }
 
-    return new NextResponse(confirmationPage(categoryLabel(payload.category)), {
+    return new NextResponse(confirmationPage(categoryLabel(payload.category), token, undo), {
       status: 200,
       headers: { "Content-Type": "text/html; charset=utf-8" },
     });

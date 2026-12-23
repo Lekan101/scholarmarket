@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useParams } from 'next/navigation';
+import { notFound, useParams } from 'next/navigation';
 import Image from 'next/image';
 import Link from 'next/link';
 import {
@@ -30,10 +30,10 @@ import { useMarketplaceMaterials } from '@/hooks/api/useMaterials';
 import { useCart } from '@/hooks/useCart';
 import { useComparison } from '@/hooks/useComparison';
 import { useUpdateProfile } from '@/hooks/api/useProfile';
+import { getDynamicSegment } from '@/lib/dynamicParams';
 
-export default function CreatorProfilePage({ address: initialAddress, initialProfile, initialMaterials = [] }) {
-  const params = useParams();
-  const address = initialAddress || String(params.address);
+function CreatorProfileContent({ address: initialAddress, initialProfile, initialMaterials = [] }) {
+  const address = initialAddress;
 
   // States
   const [activeTab, setActiveTab] = useState('uploads'); // 'uploads' | 'reviews' | 'about'
@@ -843,4 +843,11 @@ export default function CreatorProfilePage({ address: initialAddress, initialPro
       </main>
     </>
   );
+}
+
+export default function CreatorProfilePage(props) {
+  const params = useParams();
+  const routeAddress = getDynamicSegment(params, "address");
+  if (!props.address && !routeAddress) notFound();
+  return <CreatorProfileContent {...props} address={props.address || routeAddress} />;
 }

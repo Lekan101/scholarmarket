@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { auditLog } from "@/lib/api/audit";
 import { withApiHardening } from "@/lib/api/hardening";
+import { parseIntegerParam } from "@/lib/api/validation";
 import {
   getWorkflowsByUser,
   getWorkflow,
@@ -16,8 +17,8 @@ export const dynamic = "force-dynamic";
  * Query params:
  * - type: Filter by workflow type (material_registration | purchase)
  * - state: Filter by workflow state
- * - limit: Number of results (default 50)
- * - skip: Pagination offset
+ * - limit: Number of results, 1 or more (default 50, capped at 100)
+ * - skip: Pagination offset, 0 or more (default 0)
  */
 export async function GET(request) {
   return withApiHardening(
@@ -29,8 +30,9 @@ export async function GET(request) {
         const userAddress = searchParams.get("userAddress");
         const type = searchParams.get("type");
         const state = searchParams.get("state");
-        const limit = parseInt(searchParams.get("limit") || "50");
-        const skip = parseInt(searchParams.get("skip") || "0");
+        // MongoDB reads limit(0) as "no limit", so the minimum is 1.
+        const limit = parseIntegerParam(searchParams, "limit", { defaultValue: 50, min: 1, max: 100 });
+        const skip = parseIntegerParam(searchParams, "skip", { defaultValue: 0 });
 
         if (!userAddress) {
           auditLog({
@@ -49,7 +51,7 @@ export async function GET(request) {
         const workflows = await getWorkflowsByUser(userAddress, {
           type: type || undefined,
           state: state || undefined,
-          limit: Math.min(limit, 100), // Cap at 100
+          limit,
           skip,
         });
 
@@ -67,6 +69,7 @@ export async function GET(request) {
           count: workflows.length,
         });
       } catch (err) {
+        if (err.name === "ValidationError") throw err;
         auditLog({
           event: "workflows_query_failed",
           route: "workflows",

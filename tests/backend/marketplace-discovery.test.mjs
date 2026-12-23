@@ -51,6 +51,25 @@ test("buildMarketplaceDiscoveryQuery ignores invalid numeric filters", () => {
   assert.equal(query.rating, undefined);
 });
 
+test("buildMarketplaceDiscoveryQuery escapes regex metacharacters and caps search length", () => {
+  const query = buildMarketplaceDiscoveryQuery(
+    params({ search: "a.b*(c)[d]\\?$".repeat(30) })
+  );
+  const searchClauses = query.$and[0].$or;
+
+  assert.equal(searchClauses.length, 5);
+
+  const escaped = buildMarketplaceDiscoveryQuery(params({ search: "a.b*[c]" }));
+  assert.ok(escaped.$and[0].$or.every((clause) => {
+    const pattern = Object.values(clause)[0].source;
+    return pattern.includes("\\.") && pattern.includes("\\*") && pattern.includes("\\[") && pattern.includes("\\]");
+  }));
+});
+
+test("buildMarketplaceSort falls back to newest for unknown sort keys", () => {
+  assert.deepEqual(buildMarketplaceSort("unexpected"), { createdAt: -1 });
+});
+
 test("buildMarketplaceSort supports newest, rating, popular, and price order", () => {
   assert.deepEqual(buildMarketplaceSort("newest"), { createdAt: -1 });
   assert.deepEqual(buildMarketplaceSort("rating_desc"), { rating: -1, createdAt: -1 });

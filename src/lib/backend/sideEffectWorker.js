@@ -6,6 +6,7 @@
  */
 
 import { fanoutCreatorPublication, deliverCreatorNotification } from './creatorFollows.js';
+import { fanoutMaterialRevision } from './materialRevisionFanout.js';
 import { getDb } from '@/lib/mongodb';
 import { logger } from '@/lib/logger';
 import {
@@ -94,6 +95,9 @@ export async function processSideEffectIntent(intent) {
   const type = intent.intent?.type;
 
   switch (type) {
+    case 'material_revision_fanout':
+      await fanoutMaterialRevision(await getDb(), intent.intent.payload);
+      break;
     case 'creator_publication':
       await fanoutCreatorPublication(await getDb(), intent.intent.payload);
       break;

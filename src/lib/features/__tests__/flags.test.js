@@ -12,6 +12,7 @@ import {
   clearFlagCache,
   enabledFor,
   getFlag,
+  listPublicFlags,
   rolloutBucket,
 } from "@/lib/features/flags";
 
@@ -23,6 +24,7 @@ describe("feature flags evaluation", () => {
 
   afterEach(() => {
     clearFlagCache();
+    vi.useRealTimers();
     vi.unstubAllEnvs();
   });
 
@@ -89,5 +91,45 @@ describe("feature flags evaluation", () => {
 
     vi.stubEnv("FEATURE_DARK_MODE", "false");
     expect(await getFlag("dark_mode")).toBe(false);
+  });
+
+  it("expires the 30 second cache", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+    const findOne = vi.fn()
+      .mockResolvedValueOnce({ key: "cached_flag", enabled: true })
+      .mockResolvedValueOnce({ key: "cached_flag", enabled: false });
+    mockGetDb.mockResolvedValue({
+      collection: vi.fn(() => ({ findOne })),
+    });
+
+    expect(await getFlag("cached_flag")).toBe(true);
+    vi.advanceTimersByTime(30_000);
+    expect(await getFlag("cached_flag")).toBe(false);
+    expect(findOne).toHaveBeenCalledTimes(2);
+  });
+
+  it("rollout buckets distribute addresses across the available buckets", () => {
+    const buckets = new Set();
+    for (let index = 0; index < 10_000; index += 1) {
+      buckets.add(rolloutBucket(`GTEST${index}`, "distribution"));
+    }
+    expect(buckets.size).toBeGreaterThan(90);
+  });
+
+  it("lists only public flags", async () => {
+    const toArray = vi.fn().mockResolvedValue([
+      { key: "public_flag", enabled: true, rolloutPercent: 100 },
+    ]);
+    const project = vi.fn(() => ({ toArray }));
+    const find = vi.fn(() => ({ project }));
+    mockGetDb.mockResolvedValue({
+      collection: vi.fn(() => ({ find })),
+    });
+
+    await expect(listPublicFlags()).resolves.toEqual([
+      { key: "public_flag", enabled: true, rolloutPercent: 100 },
+    ]);
+    expect(find).toHaveBeenCalledWith({ public: true });
   });
 });

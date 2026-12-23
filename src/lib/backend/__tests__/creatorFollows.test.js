@@ -2,11 +2,11 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { MongoClient, ObjectId } from "mongodb";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
-const mocks = vi.hoisted(() => ({ getDb: vi.fn(), auth: vi.fn() }));
+const mocks = vi.hoisted(() => ({ getDb: vi.fn(), auth: vi.fn(), cacheDel: vi.fn() }));
 vi.mock("@/lib/mongodb", () => ({ getDb: mocks.getDb }));
 vi.mock("@/lib/api/auth", () => ({ getUserFromCookie: mocks.auth, sanitizeString: value => String(value || "").trim() }));
 vi.mock("@/lib/api/audit", () => ({ auditLog: vi.fn() }));
-vi.mock("@/lib/cache/redis", () => ({ invalidateMarketplaceCache: vi.fn() }));
+vi.mock("@/lib/cache/redis", () => ({ invalidateMarketplaceCache: vi.fn(), cacheDel: mocks.cacheDel }));
 vi.mock("@/lib/email", () => ({ sendPurchaseReceiptEmail: vi.fn(), sendRefundNotificationEmail: vi.fn(), sendWelcomeEmail: vi.fn() }));
 vi.mock("@/lib/webhooks/sender", () => ({ sendWebhookWithRetry: vi.fn() }));
 import { setCreatorFollow, publishWithFollowers, fanoutCreatorPublication, deliverCreatorNotification } from "../creatorFollows";
@@ -16,6 +16,7 @@ import { POST as follow, DELETE as unfollow } from "@/app/api/creators/[address]
 import { GET as feed } from "@/app/api/following/feed/route";
 import { GET as profile } from "@/app/api/profile/route";
 import { POST as publish } from "@/app/api/materials/[id]/publish/route";
+import { POST as publishReview } from "@/app/api/reviews/publish/route";
 import { resetRateLimits } from "@/lib/api/rateLimit";
 let replica, client, db;
 const creator = "0x" + "a".repeat(40);
@@ -35,8 +36,9 @@ beforeAll(async () => {
 }, 600000);
 afterEach(async () => {
   vi.restoreAllMocks();
+  mocks.cacheDel.mockClear();
   resetRateLimits();
-  for (const name of ["materials", "follows", "users", "notifications", "side_effect_outbox"]) await db.collection(name).deleteMany({});
+  for (const name of ["materials", "follows", "users", "notifications", "side_effect_outbox", "reviews"]) await db.collection(name).deleteMany({});
 });
 afterAll(async () => { await client?.close(); await replica?.stop(); });
 async function seedMaterial(overrides = {}) {
@@ -163,6 +165,38 @@ describe("creator follow API and feed", () => {
     expect(second.nextCursor).toBeNull();
     expect(new Set([...first.items, ...second.items].map(item => item._id))).toEqual(new Set(docs.map(doc => String(doc._id))));
   });
+  it("paginates 60+ tied-timestamp materials from two followed creators without gaps", async () => {
+    mocks.auth.mockResolvedValue({ walletAddress: follower });
+    const secondCreator = "0x" + "d".repeat(40);
+    await db.collection("follows").insertMany([
+      { creator, follower, createdAt: new Date("2026-11-20") },
+      { creator: secondCreator, follower, createdAt: new Date("2026-11-20") },
+    ]);
+    const tiedAt = new Date("2026-11-21T12:00:00Z");
+    const docs = [];
+    for (let i = 0; i < 64; i++) {
+      docs.push(await seedMaterial({
+        status: "published",
+        visibility: "public",
+        publishedAt: tiedAt,
+        userAddress: i % 2 === 0 ? creator : secondCreator,
+      }));
+    }
+
+    const seen = [];
+    let cursor = null;
+    do {
+      const path = `/api/following/feed?limit=50${cursor ? `&cursor=${cursor}` : ""}`;
+      const response = await feed(req(path));
+      expect(response.status).toBe(200);
+      const page = await response.json();
+      seen.push(...page.items.map(item => item._id));
+      cursor = page.nextCursor;
+    } while (cursor);
+
+    expect(seen).toHaveLength(64);
+    expect(new Set(seen)).toEqual(new Set(docs.map(doc => String(doc._id))));
+  });
   it("requires authentication, rejects malformed cursors, and returns an empty feed without follows", async () => {
     mocks.auth.mockResolvedValue(null);
     expect((await feed(req("/api/following/feed"))).status).toBe(401);
@@ -178,5 +212,57 @@ describe("creator follow API and feed", () => {
     expect(first.status).toBe(200);
     expect(await (await publish(req("/api/publish", "POST"), context)).json()).toMatchObject({ alreadyPublished: true });
     expect(await db.collection("side_effect_outbox").countDocuments({})).toBe(1);
+  });
+});
+
+describe("review publish route", () => {
+  const reviewRequest = (body) => new Request("http://localhost/api/reviews/publish", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+  it("validates payloads and rejects missing or non-public materials", async () => {
+    expect((await publishReview(reviewRequest({ reviewerAddress: follower, rating: 5 }))).status).toBe(400);
+    expect((await publishReview(reviewRequest({
+      materialId: "not-an-object-id",
+      reviewerAddress: follower,
+      rating: 5,
+    }))).status).toBe(400);
+    expect((await publishReview(reviewRequest({
+      materialId: new ObjectId().toHexString(),
+      reviewerAddress: follower,
+      rating: 5,
+    }))).status).toBe(404);
+
+    const privateMaterial = await seedMaterial({ visibility: "private" });
+    expect((await publishReview(reviewRequest({
+      materialId: privateMaterial._id.toHexString(),
+      reviewerAddress: follower,
+      rating: 5,
+    }))).status).toBe(404);
+  });
+
+  it("stores canonical material stats, excludes hidden reviews, and invalidates marketplace cache", async () => {
+    const material = await seedMaterial({ visibility: "public", status: "published" });
+    await db.collection("reviews").insertMany([
+      { materialId: material._id.toHexString(), reviewerAddress: "0x1", rating: 5 },
+      { materialId: material._id.toHexString(), reviewerAddress: "0x2", rating: 3 },
+      { materialId: material._id.toHexString(), reviewerAddress: "0x3", rating: 1, status: "hidden_pending_review" },
+      { materialId: material._id.toHexString(), reviewerAddress: "0x4", rating: 1, status: "permanently_removed" },
+    ]);
+
+    const response = await publishReview(reviewRequest({
+      materialId: material._id.toHexString(),
+      reviewerAddress: follower,
+      rating: 4,
+      comment: "Useful",
+    }));
+
+    expect(response.status).toBe(201);
+    const stored = await db.collection("materials").findOne({ _id: material._id });
+    expect(stored.averageRating).toBe(4);
+    expect(stored.reviewCount).toBe(3);
+    expect(mocks.cacheDel).toHaveBeenCalledWith("market-materials:");
   });
 });
