@@ -22,7 +22,11 @@ export async function POST(request) {
         : null;
       return NextResponse.json(await finalizeDirectUpload({ file, image, fields: body.fields, uploaderAddress: uploader }));
     } catch (error) {
-      return NextResponse.json({ error: error.message || "Unable to finalize upload" }, { status: 422 });
+      const isTyped = error?.name === "ValidationError" || error?.name === "HttpError";
+      return NextResponse.json(
+        { error: isTyped ? error.message : "Unable to finalize upload" },
+        { status: isTyped ? (error.status || 422) : 422 },
+      );
     }
   });
 }

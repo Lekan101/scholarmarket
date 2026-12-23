@@ -10,8 +10,29 @@ export class ValidationError extends Error {
   constructor(message, details = {}) {
     super(message);
     this.name = "ValidationError";
+    this.status = 400;
     this.details = details;
   }
+}
+
+export class HttpError extends Error {
+  constructor(message, status = 400, details = {}) {
+    super(message);
+    this.name = "HttpError";
+    this.status = status;
+    this.details = details;
+  }
+}
+
+/**
+ * Returns `error.message` only for explicitly typed client-facing errors
+ * (`ValidationError` or `HttpError`); otherwise returns `fallbackMessage`.
+ */
+export function getSafeClientErrorMessage(error, fallbackMessage = "Internal Server Error") {
+  if (error instanceof ValidationError || error instanceof HttpError) {
+    return error.message;
+  }
+  return fallbackMessage;
 }
 
 const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;

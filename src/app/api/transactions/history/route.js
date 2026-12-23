@@ -71,7 +71,7 @@ export async function GET(request) {
     });
   } catch (error) {
     if (error.code === "INVALID_CURSOR") {
-      return NextResponse.json({ error: error.message }, { status: 400 });
+      return NextResponse.json({ error: "Invalid pagination cursor" }, { status: 400 });
     }
     logger.error("Transaction history error:", error);
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });

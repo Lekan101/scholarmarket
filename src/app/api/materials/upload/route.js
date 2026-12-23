@@ -58,7 +58,7 @@ export async function POST(request) {
           status: 500,
           reason: err.message,
         });
-        return NextResponse.json({ error: err.message || 'Upload failed' }, { status: 500 });
+        return NextResponse.json({ error: 'Upload failed' }, { status: 500 });
       }
     }
   );

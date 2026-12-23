@@ -1426,3 +1426,33 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  /api/creator/bundles:
+    get:
+      summary: List creator material bundles
+      responses:
+        "200":
+          description: Creator bundles returned
+    post:
+      summary: Create a discounted material bundle
+      description: Requires creator ownership of all non-archived materials and price strictly below individual sum.
+      responses:
+        "201":
+          description: Bundle created
+        "400":
+          $ref: "#/components/responses/BadRequest"
+  /api/bundles/{id}:
+    get:
+      summary: Fetch public material bundle details
+      responses:
+        "200":
+          description: Bundle returned
+        "404":
+          description: Bundle not found
+    post:
+      summary: Purchase a material bundle
+      description: Grants entitlements for all included materials atomically; returns 409 if the buyer already owns any included material.
+      responses:
+        "201":
+          description: Bundle purchased and entitlements granted
+        "409":
+          description: Buyer already owns one or more included materials

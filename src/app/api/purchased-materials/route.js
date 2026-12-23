@@ -49,7 +49,7 @@ export async function GET(request) {
         });
       } catch (err) {
         if (err.code === "INVALID_CURSOR") {
-          return NextResponse.json({ error: err.message }, { status: 400 });
+          return NextResponse.json({ error: "Invalid pagination cursor" }, { status: 400 });
         }
         throw err;
       }

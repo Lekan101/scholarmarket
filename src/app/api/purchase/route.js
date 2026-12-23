@@ -65,7 +65,7 @@ export const GET = withRequestLogger(async function GET(req, context, requestLog
     return NextResponse.json({ items: page.items, nextCursor: page.nextCursor, hasMore: page.hasMore });
   } catch (err) {
     if (err.code === "INVALID_CURSOR") {
-      return NextResponse.json({ error: err.message }, { status: 400 });
+      return NextResponse.json({ error: "Invalid pagination cursor" }, { status: 400 });
     }
     requestLogger.error({ err }, "GET /api/purchase error");
     return NextResponse.json({ error: "Server error" }, { status: 500 });

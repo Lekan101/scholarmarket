@@ -157,7 +157,7 @@ export async function GET(request) {
         return NextResponse.json(page);
       } catch (err) {
         if (err.code === "INVALID_CURSOR") {
-          return NextResponse.json({ error: err.message }, { status: 400 });
+          return NextResponse.json({ error: "Invalid pagination cursor" }, { status: 400 });
         }
         if (err.name === "ValidationError") throw err;
         auditLog({ event: "material_list_failed", route: "materials", method: "GET", status: 500, reason: err.message });
