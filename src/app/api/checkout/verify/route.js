@@ -5,6 +5,12 @@ import { getUserFromCookie } from "@/lib/api/auth";
 import { verifyWalletAddressMatch } from "@/lib/stellar/checkoutService";
 import { getDb } from "@/lib/mongodb";
 import logger from "@/lib/logger";
+import { loadCheckoutIntent } from "@/lib/checkout/intents";
+import {
+  checkoutMemoHash,
+  memoMatchesCheckout,
+} from "@/lib/stellar/checkoutMemo";
+import { getTransaction } from "@/lib/stellar/horizonClient";
 
 /**
  * Extract refresh token from request cookies.
@@ -13,6 +19,23 @@ function getRefreshTokenFromCookie(request) {
   const cookieHeader = request.headers.get("cookie") || "";
   const match = cookieHeader.match(/(?:^|;\s*)refresh_token=([^;]+)/);
   return match ? decodeURIComponent(match[1]) : null;
+}
+
+/**
+ * Parse a signed transaction envelope and check that its hash memo matches
+ * the memo derived from the checkout intent.
+ */
+async function transactionMemoMatches(signedXdr, checkoutId) {
+  try {
+    const [{ TransactionBuilder }, { NETWORK_PASSPHRASE }] = await Promise.all([
+      import('@stellar/stellar-sdk'),
+      import('@/lib/config/chain'),
+    ]);
+    const tx = TransactionBuilder.fromXDR(signedXdr, NETWORK_PASSPHRASE);
+    return memoMatchesCheckout(tx.memo, checkoutId);
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -36,7 +59,7 @@ export async function POST(req) {
     }
 
     const body = await req.json().catch(() => ({}));
-    const { payloadAddress } = body;
+    const { payloadAddress, checkoutId, signedXdr, transactionHash } = body;
 
     if (!payloadAddress || typeof payloadAddress !== "string") {
       return NextResponse.json(
@@ -57,6 +80,65 @@ export async function POST(req) {
         { error: "Session wallet address not found" },
         { status: 400 },
       );
+    }
+
+    // Optional checkout correlation: when a payment proof is supplied, verify
+    // that its hash memo matches the intent instead of relying on amount/time.
+    let memoVerification = null;
+    if (checkoutId !== undefined && checkoutId !== null && checkoutId !== '') {
+      if (!signedXdr && !transactionHash) {
+        return NextResponse.json(
+          { error: 'signedXdr or transactionHash is required to verify a checkout memo' },
+          { status: 400 },
+        );
+      }
+
+      const intent = await loadCheckoutIntent(checkoutId);
+      if (!intent) {
+        return NextResponse.json(
+          { error: 'Checkout intent not found', code: 'checkout_not_found' },
+          { status: 404 },
+        );
+      }
+
+      const intentBuyer = intent.buyerAddress
+        ? String(intent.buyerAddress).trim().toUpperCase()
+        : null;
+      if (intentBuyer && intentBuyer !== sessionAddress.trim().toUpperCase()) {
+        return NextResponse.json(
+          { error: 'Checkout intent does not belong to this session', code: 'checkout_buyer_mismatch' },
+          { status: 403 },
+        );
+      }
+
+      const intentId = intent.checkoutId || intent._id || checkoutId;
+      let memoMatched = false;
+      if (signedXdr) {
+        memoMatched = await transactionMemoMatches(signedXdr, intentId);
+      } else {
+        try {
+          const record = await getTransaction(transactionHash);
+          memoMatched = memoMatchesCheckout(record.memo, intentId, record.memo_type);
+        } catch (err) {
+          logger.error({ err: err.message }, 'Checkout verify: Horizon transaction lookup failed');
+          return NextResponse.json(
+            { error: 'Transaction lookup service unavailable', code: 'upstream_error' },
+            { status: 502 },
+          );
+        }
+      }
+
+      if (!memoMatched) {
+        return NextResponse.json(
+          { error: 'Payment memo does not match checkout intent', code: 'memo_mismatch' },
+          { status: 403 },
+        );
+      }
+
+      memoVerification = {
+        checkoutId: String(intentId),
+        checkoutMemo: checkoutMemoHash(intentId),
+      };
     }
 
     // Extract refresh token to use as session identifier for counter persistence
@@ -139,7 +221,13 @@ export async function POST(req) {
     }
 
     return NextResponse.json(
-      { valid: true, address: sessionAddress },
+      {
+        valid: true,
+        address: sessionAddress,
+        ...(memoVerification
+          ? { checkoutId: memoVerification.checkoutId, checkoutMemo: memoVerification.checkoutMemo, memoMatched: true }
+          : {}),
+      },
       { status: 200 },
     );
   } catch (err) {

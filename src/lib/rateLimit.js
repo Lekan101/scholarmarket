@@ -69,7 +69,19 @@ export function sweepExpiredWindows(now = Date.now()) {
  * @param {number} [options.now]     Current timestamp (injectable for tests)
  * @returns {{ allowed: boolean, limit: number, remaining: number, resetAt: number, retryAfter?: number }}
  */
-export function slidingWindowRateLimit(key, { limit = 60, windowMs = 60_000, now = Date.now() } = {}) {
+export function slidingWindowRateLimit(key, options = {}) {
+  const {
+    limit = 60,
+    windowMs = 60_000,
+    now = Date.now(),
+  } = options;
+
+  // Tests inject `now`; a wall-clock sweep timer would make their results
+  // depend on real time. Stop it for injected clocks and only start it for
+  // real-time callers.
+  const hasInjectedNow = Object.prototype.hasOwnProperty.call(options, "now");
+  if (hasInjectedNow) stopSweepTimer();
+
   if (lastSweepAt === null) {
     lastSweepAt = now;
   } else if (now - lastSweepAt >= SWEEP_INTERVAL_MS) {
@@ -80,7 +92,7 @@ export function slidingWindowRateLimit(key, { limit = 60, windowMs = 60_000, now
 
   const entry = windows.get(key);
   const timestamps = entry ? entry.timestamps : [];
-  const valid = timestamps.filter((t) => t > windowStart);
+  const valid = timestamps.filter((t) => t > windowStart).sort((a, b) => a - b);
 
   if (valid.length >= limit) {
     if (valid.length === 0) {
@@ -103,8 +115,9 @@ export function slidingWindowRateLimit(key, { limit = 60, windowMs = 60_000, now
   }
 
   valid.push(now);
+  valid.sort((a, b) => a - b);
   windows.set(key, { timestamps: valid, windowMs });
-  ensureSweepTimer();
+  if (!hasInjectedNow) ensureSweepTimer();
 
   return {
     allowed: true,

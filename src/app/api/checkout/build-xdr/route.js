@@ -1,29 +1,39 @@
 export const dynamic = "force-dynamic";
 
 import { NextResponse } from "next/server";
-import { TransactionBuilder, Operation, Asset, Networks } from "@stellar/stellar-sdk";
+import { TransactionBuilder, Operation, Asset } from "@stellar/stellar-sdk";
 import { getUserFromCookie } from "@/lib/api/auth";
 import { loadAccount, checkBuyerTrustline } from "@/lib/stellar/horizonClient";
 import { calculateDynamicFee } from "@/lib/stellar/checkoutService";
 import { NETWORK_PASSPHRASE, ACCEPTED_ASSET, isMainnet } from "@/lib/config/chain";
 import logger from "@/lib/logger";
-import { estimateStrictReceive, buildStrictReceiveOperation, resolveAsset } from '@/lib/stellar/pathPayment';
+import {
+  estimateStrictReceive,
+  buildStrictReceiveOperation,
+  resolveAsset,
+  parseSlippageTolerance,
+} from '@/lib/stellar/pathPayment';
+import { loadCheckoutIntent } from '@/lib/checkout/intents';
+import {
+  checkoutMemoHash,
+  createCheckoutMemo,
+} from '@/lib/stellar/checkoutMemo';
 
 const PLATFORM_ADDRESS = process.env.STELLAR_PLATFORM_ADDRESS || process.env.STELLAR_ADMIN_PUBLIC_KEY;
 
-const KNOWN_ISSUERS = {
-  testnet: "GBBD47IF6LWK7P7MDEVSCWRZDPOVPOFWLYERWFBN4JSE3OUQTISLV5EX",
-  mainnet: "GA5ZSEJYB37JDD5G3LYVYF77RD7QFGHSXPJNKXJFUMIVYQ33HE6IGM4Y",
-};
+function badRequest(error, status = 400) {
+  return NextResponse.json(
+    { error: error.code || error.message, code: error.code || error.message, detail: error.message },
+    { status },
+  );
+}
 
 /**
  * POST /api/checkout/build-xdr
  *
- * Builds an unsigned Stellar transaction XDR for a checkout payment.
- * The client signs the returned XDR via the wallet and submits it via
- * useStellarTransaction.
- *
- * @returns {{ unsignedXdr: string, networkPassphrase: string, explorerBaseUrl: string }}
+ * Builds an unsigned Stellar transaction XDR for a checkout payment. When a
+ * checkoutId is supplied, the matching intent is loaded server-side and its
+ * hash memo is attached so Horizon payments can be tied back to that intent.
  */
 export async function POST(req) {
   try {
@@ -33,14 +43,62 @@ export async function POST(req) {
     }
 
     const body = await req.json();
-    const { buyerAddress, amount, asset, sourceAsset, destinationAsset, slippageTolerance } = body;
+    const {
+      buyerAddress,
+      amount,
+      asset,
+      sourceAsset,
+      destinationAsset,
+      slippageTolerance,
+      checkoutId,
+    } = body;
 
     if (!buyerAddress) {
       return NextResponse.json({ error: "Missing buyerAddress" }, { status: 400 });
     }
 
-    if (!amount || Number.parseFloat(amount) <= 0) {
+    if (!amount || !(Number.parseFloat(amount) > 0)) {
       return NextResponse.json({ error: "Invalid amount" }, { status: 400 });
+    }
+
+    const assetCode = sourceAsset || asset || ACCEPTED_ASSET;
+    const receiveAssetCode = destinationAsset || assetCode;
+
+    let source;
+    try {
+      source = resolveAsset(assetCode);
+      resolveAsset(receiveAssetCode);
+    } catch (err) {
+      if (err.code === 'unsupported_asset') return badRequest(err);
+      throw err;
+    }
+    const issuerAddress = source.issuer;
+
+    let slippage;
+    try {
+      slippage = parseSlippageTolerance(slippageTolerance);
+    } catch (err) {
+      return badRequest(err);
+    }
+
+    let checkoutIntent = null;
+    if (checkoutId !== undefined && checkoutId !== null && checkoutId !== '') {
+      checkoutIntent = await loadCheckoutIntent(checkoutId);
+      if (!checkoutIntent) {
+        return NextResponse.json(
+          { error: "Checkout intent not found", code: "checkout_not_found" },
+          { status: 404 },
+        );
+      }
+      const intentBuyer = checkoutIntent.buyerAddress
+        ? String(checkoutIntent.buyerAddress).trim().toUpperCase()
+        : null;
+      if (intentBuyer && intentBuyer !== buyerAddress.trim().toUpperCase()) {
+        return NextResponse.json(
+          { error: "Checkout intent does not belong to this buyer", code: "checkout_buyer_mismatch" },
+          { status: 403 },
+        );
+      }
     }
 
     if (!PLATFORM_ADDRESS) {
@@ -51,17 +109,16 @@ export async function POST(req) {
       );
     }
 
-    const assetCode = sourceAsset || asset || ACCEPTED_ASSET;
-    const receiveAssetCode = destinationAsset || assetCode;
-    const issuerAddress = resolveAsset(assetCode).issuer || process.env.NEXT_PUBLIC_USDC_ISSUER || KNOWN_ISSUERS[isMainnet ? "mainnet" : "testnet"];
-
-    const trustline = assetCode === 'XLM' ? { hasTrustline: true } : await checkBuyerTrustline(buyerAddress, assetCode, issuerAddress);
+    const trustline = assetCode === 'XLM'
+      ? { hasTrustline: true }
+      : await checkBuyerTrustline(buyerAddress, assetCode, issuerAddress);
     if (!trustline.hasTrustline) {
       return NextResponse.json(
         {
           error: "Missing trustline",
           detail: `You need to establish a trustline for ${assetCode} before paying.`,
           code: "missing_trustline",
+          issuer: issuerAddress,
         },
         { status: 400 },
       );
@@ -75,21 +132,41 @@ export async function POST(req) {
     const pathPayment = sourceAsset && destinationAsset && sourceAsset !== destinationAsset;
     let operation;
     if (pathPayment) {
-      const quote = await estimateStrictReceive({ destinationAsset: receiveAssetCode, destinationAmount: amountStr, sourceAsset: assetCode });
-      operation = buildStrictReceiveOperation({ buyerAddress, destinationAddress: PLATFORM_ADDRESS, quote, slippage: slippageTolerance ?? 0.01 });
+      const quote = await estimateStrictReceive({
+        destinationAsset: receiveAssetCode,
+        destinationAmount: amountStr,
+        sourceAsset: assetCode,
+      });
+      operation = buildStrictReceiveOperation({
+        buyerAddress,
+        destinationAddress: PLATFORM_ADDRESS,
+        quote,
+        slippage,
+      });
     } else {
-      const stellarAsset = assetCode === "XLM" ? Asset.native() : new Asset(assetCode, issuerAddress);
-      operation = Operation.payment({ destination: PLATFORM_ADDRESS, asset: stellarAsset, amount: amountStr });
+      const stellarAsset = assetCode === "XLM"
+        ? Asset.native()
+        : new Asset(assetCode, issuerAddress);
+      operation = Operation.payment({
+        destination: PLATFORM_ADDRESS,
+        asset: stellarAsset,
+        amount: amountStr,
+      });
     }
 
-    const tx = new TransactionBuilder(account, {
+    const builder = new TransactionBuilder(account, {
       fee: String(feeStroops),
       networkPassphrase: NETWORK_PASSPHRASE,
     })
       .addOperation(operation)
-      .setTimeout(300)
-      .build();
+      .setTimeout(300);
 
+    const memoId = checkoutIntent ? (checkoutIntent.checkoutId || checkoutIntent._id || checkoutId) : null;
+    if (memoId) {
+      builder.addMemo(await createCheckoutMemo(memoId));
+    }
+
+    const tx = builder.build();
     const unsignedXdr = tx.toXDR();
 
     const explorerBaseUrl = isMainnet
@@ -101,6 +178,9 @@ export async function POST(req) {
       networkPassphrase: NETWORK_PASSPHRASE,
       explorerBaseUrl,
       pathPayment,
+      checkoutId: memoId ? String(memoId) : null,
+      memoType: memoId ? 'hash' : null,
+      checkoutMemo: memoId ? checkoutMemoHash(memoId) : null,
     });
   } catch (err) {
     logger.error({ err: err.message }, "POST /api/checkout/build-xdr failed");
@@ -113,6 +193,13 @@ export async function POST(req) {
           code: "account_not_found",
         },
         { status: 400 },
+      );
+    }
+
+    if (err.code === 'upstream_error') {
+      return NextResponse.json(
+        { error: "Payment path service unavailable", code: "upstream_error" },
+        { status: 502 },
       );
     }
 
