@@ -52,7 +52,18 @@ describe('creator analytics cache keys (#161)', () => {
       toProvided: true,
     });
     assert.equal(result.from.toISOString(), '2026-11-01T10:30:00.000Z');
-    assert.equal(result.to.toISOString(), '2026-11-20T10:31:00.000Z');
+    assert.equal(result.to.toISOString(), '2026-11-20T10:30:59.999Z');
+  });
+
+  it('keeps an inclusive day-end range on the selected UTC date', () => {
+    const result = normalizeAnalyticsRange({
+      from: new Date('2026-11-20T00:00:00.000Z'),
+      to: new Date('2026-11-20T23:59:59.999Z'),
+      fromProvided: true,
+      toProvided: true,
+    });
+    assert.equal(result.from.toISOString(), '2026-11-20T00:00:00.000Z');
+    assert.equal(result.to.toISOString(), '2026-11-20T23:59:59.999Z');
   });
 });
 

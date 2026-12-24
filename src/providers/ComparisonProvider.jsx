@@ -1,26 +1,79 @@
 'use client';
 
-import { createContext, useContext, useState, useCallback } from 'react';
+import { createContext, useContext, useState, useCallback, useEffect } from 'react';
 import { useToast } from '@/hooks/useToast';
 
 export const ComparisonContext = createContext(null);
 
 /** Maximum number of materials that can be compared side-by-side. */
-export const MAX_COMPARE = 3;
+export const MAX_COMPARE = 4;
+const STORAGE_KEY = 'scholarmarket-comparison';
+
+function getMaterialId(material) {
+  return material?._id || material?.id;
+}
+
+function normalizeMaterials(materials) {
+  if (!Array.isArray(materials)) return [];
+
+  const seen = new Set();
+  return materials
+    .filter((material) => material && typeof material === 'object')
+    .filter((material) => {
+      const id = getMaterialId(material);
+      if (!id || seen.has(String(id))) return false;
+      seen.add(String(id));
+      return true;
+    })
+    .slice(0, MAX_COMPARE);
+}
 
 export function ComparisonProvider({ children }) {
   const [comparedItems, setComparedItems] = useState([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isHydrated, setIsHydrated] = useState(false);
   const toast = useToast();
+
+  useEffect(() => {
+    let restoredItems = [];
+    let shouldOpenComparison = false;
+
+    try {
+      const sharedItems = new URLSearchParams(window.location.search).get('items');
+      if (sharedItems) {
+        restoredItems = normalizeMaterials(JSON.parse(sharedItems));
+        shouldOpenComparison = restoredItems.length > 0;
+      } else {
+        const savedItems = window.localStorage.getItem(STORAGE_KEY);
+        restoredItems = normalizeMaterials(savedItems ? JSON.parse(savedItems) : []);
+      }
+    } catch (error) {
+      console.error('Unable to restore the comparison list:', error);
+    }
+
+    setComparedItems(restoredItems);
+    setIsModalOpen(shouldOpenComparison);
+    setIsHydrated(true);
+  }, []);
+
+  useEffect(() => {
+    if (!isHydrated) return;
+
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(comparedItems));
+    } catch (error) {
+      console.error('Unable to save the comparison list:', error);
+    }
+  }, [comparedItems, isHydrated]);
 
   const addToComparison = useCallback((material) => {
     // Standardize object properties in case of id/_id mismatch
-    const materialId = material._id || material.id;
+    const materialId = getMaterialId(material);
     if (!materialId) return;
 
     setComparedItems((prev) => {
       // Avoid duplicate additions
-      if (prev.some((item) => (item._id || item.id) === materialId)) {
+      if (prev.some((item) => String(getMaterialId(item)) === String(materialId))) {
         toast.show({
           title: 'Already Added',
           message: `"${material.title}" is already in your comparison list.`,
@@ -42,8 +95,8 @@ export function ComparisonProvider({ children }) {
       }
 
       toast.show({
-        title: 'Added to Contrast',
-        message: `"${material.title}" added to comparison.`,
+        title: 'Added to Comparison',
+        message: `"${material.title}" added to your comparison.`,
         type: 'success',
         duration: 3000,
       });
@@ -54,16 +107,16 @@ export function ComparisonProvider({ children }) {
 
   const removeFromComparison = useCallback((id) => {
     setComparedItems((prev) => {
-      const removed = prev.find((item) => (item._id || item.id) === id);
+      const removed = prev.find((item) => String(getMaterialId(item)) === String(id));
       if (removed) {
         toast.show({
-          title: 'Removed from Contrast',
+          title: 'Removed from Comparison',
           message: `"${removed.title}" removed.`,
           type: 'info',
           duration: 2000,
         });
       }
-      return prev.filter((item) => (item._id || item.id) !== id);
+      return prev.filter((item) => String(getMaterialId(item)) !== String(id));
     });
   }, [toast]);
 

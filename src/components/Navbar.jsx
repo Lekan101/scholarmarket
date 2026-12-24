@@ -70,6 +70,8 @@ export default function Navbar() {
 			}`}
 		>
 			<motion.nav
+				ref={navRef}
+				aria-label="Main navigation"
 				initial={{ y: -40, opacity: 0 }}
 				animate={{ y: 0, opacity: 1 }}
 				transition={{ duration: 0.6, ease: "easeOut" }}
@@ -124,6 +126,8 @@ export default function Navbar() {
 					{/* Shopping Cart Drawer Trigger */}
 					<button
 						onClick={() => setIsCartOpen(true)}
+						type="button"
+						aria-label={`Open cart, ${cartItems.length} ${cartItems.length === 1 ? "item" : "items"}`}
 						className="relative p-2.5 bg-gray-150/40 hover:bg-gray-200/60 active:scale-95 rounded-full text-gray-700 hover:text-stellar-blue transition-all cursor-pointer flex items-center justify-center shrink-0 border border-gray-200/20"
 						title="Open shopping cart"
 					>
@@ -149,6 +153,8 @@ export default function Navbar() {
 							<div className="relative group">
 								<button
 									onClick={() => router.push("/dashboard")}
+									type="button"
+									aria-label={`Open dashboard for ${formatAddress(address)}`}
 									className="flex items-center gap-2 bg-stellar-dark text-white hover:bg-stellar-dark/90
 																	text-sm font-bold py-2.5 px-5 rounded-full transition-all duration-300 shadow-md shadow-stellar-dark/10"
 								>
@@ -156,7 +162,7 @@ export default function Navbar() {
 									{formatAddress(address)}
 								</button>
 
-								<div className="absolute right-0 mt-3 w-48 bg-white rounded-2xl shadow-xl border border-gray-100 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 z-50 p-2 overflow-hidden">
+								<div className="absolute right-0 mt-3 w-48 bg-white rounded-2xl shadow-xl border border-gray-100 opacity-0 invisible group-hover:opacity-100 group-hover:visible group-focus-within:opacity-100 group-focus-within:visible transition-all duration-200 z-50 p-2 overflow-hidden">
 									<div className="px-4 py-2 border-b border-gray-100 mb-1">
 										<span className="text-xs font-bold text-gray-500 uppercase tracking-wider">Network</span>
 										<div className="flex items-center gap-1.5 mt-0.5">
@@ -202,18 +208,29 @@ export default function Navbar() {
 					{/* Mobile Menu Button */}
 					<button
 						type="button"
-            aria-label="Open navigation"
-            aria-expanded={menuOpen}
-            aria-haspopup="dialog"
-            className="xl:hidden flex min-h-12 min-w-12 flex-col items-center justify-center space-y-1.5 p-2"
+						className="md:hidden flex flex-col space-y-1.5 p-2"
 						onClick={() => setMenuOpen(!menuOpen)}
+						aria-label={menuOpen ? "Close navigation menu" : "Open navigation menu"}
+						aria-expanded={menuOpen}
+						aria-controls={menuOpen ? "mobile-navigation-menu" : undefined}
 					>
-						<span className={`w-5 h-0.5 bg-stellar-dark transition-transform ${menuOpen ? "rotate-45 translate-y-2" : ""}`}></span>
-						<span className={`w-5 h-0.5 bg-stellar-dark transition-opacity ${menuOpen ? "opacity-0" : ""}`}></span>
-						<span className={`w-5 h-0.5 bg-stellar-dark transition-transform ${menuOpen ? "-rotate-45 -translate-y-2" : ""}`}></span>
+						<span aria-hidden="true" className={`w-5 h-0.5 bg-stellar-dark transition-transform ${menuOpen ? "rotate-45 translate-y-2" : ""}`}></span>
+						<span aria-hidden="true" className={`w-5 h-0.5 bg-stellar-dark transition-opacity ${menuOpen ? "opacity-0" : ""}`}></span>
+						<span aria-hidden="true" className={`w-5 h-0.5 bg-stellar-dark transition-transform ${menuOpen ? "-rotate-45 -translate-y-2" : ""}`}></span>
 					</button>
 				</div>
 
+				{/* Mobile Dropdown Menu */}
+				{menuOpen && (
+					<motion.div 
+						id="mobile-navigation-menu"
+						initial={{ opacity: 0, scale: 0.95 }}
+						animate={{ opacity: 1, scale: 1 }}
+						className="absolute top-full left-0 right-0 mt-4 mx-4 bg-white border border-gray-100 rounded-3xl shadow-2xl flex flex-col items-center space-y-4 py-8 text-gray-700 md:hidden z-50"
+					>
+						<Link href="/#howitworks" onClick={() => setMenuOpen(false)} className="text-lg font-bold">How It Works</Link>
+						<Link href="/marketplace" onClick={() => setMenuOpen(false)} className="text-lg font-bold">Marketplace</Link>
+						<Link href="https://edu-vault.gitbook.io/edu-vault-docs/" onClick={() => setMenuOpen(false)} className="text-lg font-bold">Docs</Link>
 
 			</motion.nav>
 		</header>

@@ -132,6 +132,7 @@ export default function MarketPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [suggestions, setSuggestions] = useState([]);
+  const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(-1);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [activeSubject, setActiveSubject] = useState("All");
   const [activeCategory, setActiveCategory] = useState("All");
@@ -206,6 +207,7 @@ export default function MarketPage() {
           .slice(0, 6);
 
         setSuggestions(titles);
+        setActiveSuggestionIndex(-1);
         setShowSuggestions(titles.length > 0);
       } catch {
         setSuggestions([]);
@@ -333,8 +335,7 @@ export default function MarketPage() {
                     setActiveSubject(subject);
                     setCurrentPage(1);
                   }}
-                  role="tab"
-                  aria-selected={activeSubject === subject}
+                  aria-pressed={activeSubject === subject}
                   className={`whitespace-nowrap px-4 py-1.5 rounded-full text-sm transition-all focus-visible:ring-2 focus-visible:ring-blue-500 ${
                     activeSubject === subject ? "bg-blue-600 text-white font-medium shadow-sm" : "bg-gray-100 text-gray-600 hover:bg-gray-200"
                   }`}
@@ -355,8 +356,7 @@ export default function MarketPage() {
                     setActiveCategory(cat.id);
                     setCurrentPage(1);
                   }}
-                  role="tab"
-                  aria-selected={activeCategory === cat.id}
+                  aria-pressed={activeCategory === cat.id}
                   className={`whitespace-nowrap px-3 py-1 rounded-full text-xs transition-all focus-visible:ring-2 focus-visible:ring-indigo-500 ${
                     activeCategory === cat.id ? "bg-indigo-600 text-white font-medium shadow-sm" : "bg-gray-100 text-gray-600 hover:bg-gray-200"
                   }`}
@@ -383,8 +383,7 @@ export default function MarketPage() {
                         setActiveSubject(subject);
                         setCurrentPage(1);
                       }}
-                      role="tab"
-                      aria-selected={activeSubject === subject}
+                      aria-pressed={activeSubject === subject}
                       className={`w-full text-left px-3 py-2 rounded-lg text-sm transition-all focus-visible:ring-2 focus-visible:ring-blue-500 ${
                         activeSubject === subject ? "bg-blue-50 text-blue-700 font-semibold" : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
                       }`}
@@ -409,8 +408,7 @@ export default function MarketPage() {
                         setActiveCategory(cat.id);
                         setCurrentPage(1);
                       }}
-                      role="tab"
-                      aria-selected={activeCategory === cat.id}
+                      aria-pressed={activeCategory === cat.id}
                       className={`w-full text-left px-3 py-2 rounded-lg text-sm transition-all focus-visible:ring-2 focus-visible:ring-blue-500 ${
                         activeCategory === cat.id ? "bg-indigo-50 text-indigo-700 font-semibold" : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
                       }`}
@@ -433,9 +431,9 @@ export default function MarketPage() {
           >
             <h1 className="text-xl md:text-2xl font-bold text-gray-900 mb-2">Academic Marketplace</h1>
             <p className="text-gray-600 text-sm mb-4">Search by title, description, and author.</p>
-            <button type="button" className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-semibold transition-all shadow-sm focus-visible:ring-2 focus-visible:ring-blue-500">
+            <Link href="/dashboard/upload" className="inline-flex min-h-10 items-center rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white transition-all shadow-sm hover:bg-blue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-800">
               Share Your Notes
-            </button>
+            </Link>
           </motion.div>
 
           <RecentlyViewedMaterials />
@@ -451,10 +449,31 @@ export default function MarketPage() {
                 type="text"
                 placeholder="Search materials..."
                 ref={searchRef}
+                role="combobox"
                 aria-keyshortcuts="/"
                 aria-label="Search materials"
+                aria-expanded={showSuggestions && suggestions.length > 0}
+                aria-controls={showSuggestions && suggestions.length > 0 ? "marketplace-search-suggestions" : undefined}
+                aria-activedescendant={
+                  showSuggestions && activeSuggestionIndex >= 0
+                    ? `marketplace-suggestion-${activeSuggestionIndex}`
+                    : undefined
+                }
+                aria-autocomplete="list"
                 onKeyDown={(event) => {
-                  if (event.key === "Escape") {
+                  if (event.key === "ArrowDown" && suggestions.length > 0) {
+                    event.preventDefault();
+                    setShowSuggestions(true);
+                    setActiveSuggestionIndex((index) => Math.min(index + 1, suggestions.length - 1));
+                  } else if (event.key === "ArrowUp" && suggestions.length > 0) {
+                    event.preventDefault();
+                    setActiveSuggestionIndex((index) => Math.max(index - 1, 0));
+                  } else if (event.key === "Enter" && showSuggestions && suggestions[activeSuggestionIndex]) {
+                    event.preventDefault();
+                    setSearchQuery(suggestions[activeSuggestionIndex]);
+                    setShowSuggestions(false);
+                    setCurrentPage(1);
+                  } else if (event.key === "Escape") {
                     setSearchQuery("");
                     setCurrentPage(1);
                     setShowSuggestions(false);
@@ -470,20 +489,24 @@ export default function MarketPage() {
               />
 
               {showSuggestions && suggestions.length > 0 && (
-                <ul className="absolute z-20 mt-2 w-full rounded-xl border border-slate-200 bg-white p-2 shadow-lg">
-                  {suggestions.map((suggestion) => (
-                    <li key={suggestion}>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSearchQuery(suggestion);
-                          setShowSuggestions(false);
-                          setCurrentPage(1);
-                        }}
-                        className="w-full rounded-lg px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50"
-                      >
-                        {suggestion}
-                      </button>
+                <ul id="marketplace-search-suggestions" role="listbox" className="absolute z-20 mt-2 w-full rounded-xl border border-slate-200 bg-white p-2 shadow-lg">
+                  {suggestions.map((suggestion, index) => (
+                    <li
+                      key={suggestion}
+                      id={`marketplace-suggestion-${index}`}
+                      role="option"
+                      aria-selected={index === activeSuggestionIndex}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => {
+                        setSearchQuery(suggestion);
+                        setShowSuggestions(false);
+                        setCurrentPage(1);
+                      }}
+                      className={`cursor-pointer rounded-lg px-3 py-2 text-sm text-slate-800 ${
+                        index === activeSuggestionIndex ? "bg-blue-100" : "hover:bg-slate-50"
+                      }`}
+                    >
+                      {suggestion}
                     </li>
                   ))}
                 </ul>
@@ -566,11 +589,12 @@ export default function MarketPage() {
 
           <div className="mb-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             <div className="flex flex-col gap-4 md:flex-row md:items-end">
-              <div className="flex-1">
-                <label className="mb-2 block text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">Price</label>
+              <fieldset className="flex-1">
+                <legend className="mb-2 block text-xs font-semibold uppercase tracking-[0.2em] text-slate-700">Price (XLM)</legend>
                 <div className="grid grid-cols-2 gap-3">
                   <input
                     type="number"
+                    aria-label="Minimum price in XLM"
                     value={minPrice}
                     onChange={(event) => {
                       setMinPrice(event.target.value);
@@ -581,6 +605,7 @@ export default function MarketPage() {
                   />
                   <input
                     type="number"
+                    aria-label="Maximum price in XLM"
                     value={maxPrice}
                     onChange={(event) => {
                       setMaxPrice(event.target.value);
@@ -589,8 +614,8 @@ export default function MarketPage() {
                     placeholder="Max"
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                   />
-                </div>
-              </div>
+                  </div>
+                </fieldset>
 
               <div className="flex items-center gap-3">
                 <PrimaryButton type="button" variant="secondary" onClick={resetFilters}>Clear filters</PrimaryButton>
@@ -799,17 +824,19 @@ export default function MarketPage() {
                             <button
                               type="button"
                               onClick={() => addToComparison(material)}
+                              aria-label={isAlreadyInComp ? `${material.title} is already in comparison` : `Add ${material.title} to comparison`}
                               className={`flex items-center justify-center gap-1 py-2 rounded-lg font-bold text-[11px] border transition-all focus-visible:ring-2 focus-visible:ring-blue-500 ${
                                 isAlreadyInComp ? "bg-amber-500 border-amber-600 text-white" : "bg-white border-gray-200 text-gray-600 hover:bg-gray-50"
                               }`}
                             >
                               <FaExchangeAlt className="w-3 h-3" />
-                              {isAlreadyInComp ? "Contrasted" : "Contrast"}
+                              {isAlreadyInComp ? "Added" : "Add to Compare"}
                             </button>
 
                             <button
                               type="button"
                               onClick={() => addToCart(material)}
+                              aria-label={isAlreadyInCart ? `${material.title} is already in your cart` : `Add ${material.title} to cart`}
                               className={`flex items-center justify-center gap-1 py-2 rounded-lg font-bold text-[11px] border transition-all focus-visible:ring-2 focus-visible:ring-blue-500 ${
                                 isAlreadyInCart ? "bg-emerald-600 border-emerald-700 text-white" : "bg-blue-600 hover:bg-blue-700 border-blue-700 text-white"
                               }`}

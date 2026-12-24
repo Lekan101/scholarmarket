@@ -30,4 +30,12 @@ describe("marketplace search integration", () => {
     expect(search).toHaveValue("");
     expect(container.querySelector("mark")).toBeNull();
   });
+
+  it("exposes accessible names and state for search and price filters", () => {
+    render(<MarketPage />);
+    expect(screen.getByRole("combobox", { name: "Search materials" })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("spinbutton", { name: "Minimum price in XLM" })).toBeInTheDocument();
+    expect(screen.getByRole("spinbutton", { name: "Maximum price in XLM" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "All" })[0]).toHaveAttribute("aria-pressed", "true");
+  });
 });

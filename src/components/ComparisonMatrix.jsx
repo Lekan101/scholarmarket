@@ -1,9 +1,80 @@
 'use client';
 
-import BottomSheet from "@/components/ui/BottomSheet";
-import { FaTimes, FaExchangeAlt, FaStar, FaFilePdf, FaFileWord, FaFilePowerpoint } from 'react-icons/fa';
+import { useState } from 'react';
+import Link from 'next/link';
 import Image from 'next/image';
+import { AnimatePresence, motion } from 'framer-motion';
+import { FaExchangeAlt, FaStar, FaTimes } from 'react-icons/fa';
+import { useCart } from '@/hooks/useCart';
+import useFocusTrap from '@/hooks/useFocusTrap';
 import { useComparison } from '@/hooks/useComparison';
+import { useToast } from '@/hooks/useToast';
+
+function getId(item) {
+  return item._id || item.id;
+}
+
+function getFormat(item) {
+  const fileType = item.fileType || item.contentType;
+  if (fileType) return String(fileType).replace(/^.*\//, '').toUpperCase();
+  const fileName = item.fileName || item.storageKey || item.title || '';
+  return fileName.match(/\.([a-z0-9]+)$/i)?.[1]?.toUpperCase() || 'Unknown';
+}
+
+function getTopics(item) {
+  const topics = item.topicsCovered || item.topics || item.tags;
+  if (Array.isArray(topics) && topics.length > 0) return topics.join(', ');
+  if (typeof topics === 'string' && topics.trim()) return topics;
+  return item.subject || item.category || 'Not specified';
+}
+
+function getRating(item) {
+  const rating = Number(item.averageScore ?? item.rating);
+  return Number.isFinite(rating) && rating > 0 ? `${rating.toFixed(1)} / 5` : 'Not rated';
+}
+
+const COMPARISON_ROWS = [
+  { label: 'Author', value: (item) => item.author || item.creatorName || 'Anonymous' },
+  {
+    label: 'Pages / Duration',
+    value: (item) => item.pages ? `${item.pages} pages` : item.duration || 'Not specified',
+  },
+  { label: 'Price', value: (item) => item.price == null ? 'Not listed' : `${item.price} XLM` },
+  { label: 'Format', value: getFormat },
+  { label: 'Rating', value: getRating },
+  { label: 'Topics Covered', value: getTopics },
+  {
+    label: 'License Type',
+    value: (item) => item.licenseType || item.usageRights || 'Not specified',
+  },
+];
+
+function shareableItem(item) {
+  return {
+    id: getId(item),
+    title: item.title,
+    author: item.author,
+    creatorName: item.creatorName,
+    pages: item.pages,
+    duration: item.duration,
+    price: item.price,
+    fileType: item.fileType,
+    fileName: item.fileName,
+    storageKey: item.storageKey,
+    averageScore: item.averageScore,
+    rating: item.rating,
+    topicsCovered: item.topicsCovered,
+    topics: item.topics,
+    tags: item.tags,
+    subject: item.subject,
+    category: item.category,
+    licenseType: item.licenseType,
+    usageRights: item.usageRights,
+    image: item.image,
+    thumbnailUrl: item.thumbnailUrl,
+    coverImageUrl: item.coverImageUrl,
+  };
+}
 
 export default function ComparisonMatrix() {
   const {
@@ -12,245 +83,217 @@ export default function ComparisonMatrix() {
     removeFromComparison,
     closeComparisonModal,
   } = useComparison();
+  const { addToCart } = useCart();
+  const toast = useToast();
+  const [sharing, setSharing] = useState(false);
+  const modalRef = useFocusTrap(isModalOpen, closeComparisonModal);
 
   if (comparedItems.length === 0) return null;
 
-  const getFileIcon = (fileName = '') => {
-    const ext = fileName.split('.').pop().toLowerCase();
-    switch (ext) {
-      case 'pdf':
-        return <FaFilePdf className="text-red-500 w-4 h-4" />;
-      case 'doc':
-      case 'docx':
-        return <FaFileWord className="text-blue-500 w-4 h-4" />;
-      case 'ppt':
-      case 'pptx':
-        return <FaFilePowerpoint className="text-amber-500 w-4 h-4" />;
-      default:
-        return <FaFilePdf className="text-indigo-500 w-4 h-4" />;
+  const handleShare = async () => {
+    setSharing(true);
+    try {
+      const url = new URL('/compare', window.location.origin);
+      url.searchParams.set('items', JSON.stringify(comparedItems.map(shareableItem)));
+      await navigator.clipboard.writeText(url.toString());
+      toast.show({
+        title: 'Comparison link copied',
+        message: 'Anyone with the link can view this selection.',
+        type: 'success',
+      });
+    } catch (error) {
+      console.error('Unable to copy the comparison link:', error);
+      toast.show({
+        title: 'Unable to copy link',
+        message: 'Your browser could not access the clipboard. Please try again.',
+        type: 'error',
+      });
+    } finally {
+      setSharing(false);
     }
   };
 
-  const getFormatLabel = (fileName = '') => {
-    const ext = fileName.split('.').pop().toUpperCase();
-    return ['PDF', 'DOC', 'DOCX', 'PPT', 'PPTX'].includes(ext) ? ext : 'PDF';
-  };
+  const rows = COMPARISON_ROWS.map((row) => {
+    const values = comparedItems.map((item) => String(row.value(item)));
+    return {
+      ...row,
+      values,
+      hasDifferences: new Set(values).size > 1,
+    };
+  });
 
   return (
-    <>
-      {/* ────────────────── SIDE-BY-SIDE MATRIX MODAL OVERLAY ────────────────── */}
-      <BottomSheet isOpen={isModalOpen} onClose={closeComparisonModal} title="Educational Resource Comparison Matrix" hideHeader size="full">
-              {/* Modal Header */}
-              <div className="px-6 py-5 border-b border-slate-200 dark:border-slate-800 flex justify-between items-center bg-slate-50 dark:bg-slate-900/50">
-                <div className="flex items-center gap-3">
-                  <div className="p-2 bg-blue-500 text-white rounded-lg shadow-sm">
-                    <FaExchangeAlt />
-                  </div>
-                  <div>
-                    <h3 className="text-base md:text-lg font-bold text-slate-800 dark:text-slate-100">
-                      Educational Resource Comparison Matrix
-                    </h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Contrast notes, details, format, and costs side-by-side to make the best learning choice.
-                    </p>
-                  </div>
-                </div>
+    <AnimatePresence>
+      {isModalOpen && (
+        <div className="fixed inset-0 z-[120] flex items-center justify-center p-3 sm:p-6">
+          <motion.button
+            type="button"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 0.65 }}
+            exit={{ opacity: 0 }}
+            className="absolute inset-0 bg-slate-950"
+            aria-label="Close comparison"
+            onClick={closeComparisonModal}
+          />
+          <motion.section
+            ref={modalRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="comparison-title"
+            tabIndex={-1}
+            initial={{ opacity: 0, scale: 0.97, y: 16 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.97, y: 16 }}
+            transition={{ type: 'spring', damping: 28, stiffness: 220 }}
+            className="relative z-10 flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
+          >
+            <header className="flex items-start justify-between gap-4 border-b border-slate-200 bg-slate-50 px-4 py-4 dark:border-slate-800 dark:bg-slate-900/50 sm:px-6">
+              <div>
+                <h2 id="comparison-title" className="text-lg font-bold text-slate-900 dark:text-slate-100">
+                  Learning material comparison
+                </h2>
+                <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
+                  Differences are highlighted. Compare up to four materials.
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
                 <button
+                  type="button"
+                  onClick={handleShare}
+                  disabled={sharing}
+                  className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-white disabled:opacity-60 dark:border-slate-700 dark:text-slate-100 dark:hover:bg-slate-800"
+                >
+                  {sharing ? 'Copying…' : 'Copy share link'}
+                </button>
+                <button
+                  type="button"
                   onClick={closeComparisonModal}
-                  className="p-2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                  className="rounded-lg p-2 text-slate-500 hover:bg-slate-200 hover:text-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 dark:hover:bg-slate-800 dark:hover:text-white"
                   aria-label="Close Comparison"
                 >
-                  <FaTimes className="w-5 h-5" />
+                  <FaTimes aria-hidden="true" />
                 </button>
               </div>
+            </header>
 
-              {/* Modal Body / Table Scroll Container */}
-              <div className="flex-1 overflow-x-auto overflow-y-auto p-6 scrollbar-thin scrollbar-thumb-slate-300 dark:scrollbar-thumb-slate-700">
-                {/* Responsive Grid with Mobile Horizontal Scroll support */}
-                <table className="w-full border-collapse text-left min-w-[640px]">
-                  <thead>
-                    <tr className="border-b border-slate-200 dark:border-slate-800">
-                      {/* Metric name column */}
-                      <th className="py-4 pr-4 font-bold text-sm text-slate-400 uppercase tracking-wider w-[180px]">
-                        Details
+            <div className="flex-1 overflow-auto p-3 sm:p-6">
+              <table className="w-full min-w-[760px] border-collapse text-left">
+                <caption className="sr-only">
+                  Comparison of {comparedItems.length} educational materials
+                </caption>
+                <thead>
+                  <tr className="border-b border-slate-200 dark:border-slate-800">
+                    <th scope="col" className="w-40 py-3 pr-3 text-xs font-bold uppercase text-slate-500">
+                      Details
+                    </th>
+                    {comparedItems.map((item) => {
+                      const id = getId(item);
+                      return (
+                        <th key={id} scope="col" className="min-w-52 px-3 py-3 align-top">
+                          <div className="flex h-full flex-col gap-3">
+                            <div className="relative h-28 overflow-hidden rounded-xl bg-slate-100">
+                              <Image
+                                src={item.image || item.thumbnailUrl || item.coverImageUrl || '/images/image1.jpg'}
+                                alt={`${item.title || 'Material'} cover`}
+                                fill
+                                className="object-cover"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => removeFromComparison(id)}
+                                aria-label={`Remove ${item.title || 'material'} from comparison`}
+                                className="absolute right-2 top-2 rounded-full bg-slate-950/80 p-2 text-white hover:bg-rose-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+                              >
+                                <FaTimes aria-hidden="true" />
+                              </button>
+                            </div>
+                            <h3 className="line-clamp-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+                              {item.title || 'Untitled material'}
+                            </h3>
+                          </div>
+                        </th>
+                      );
+                    })}
+                    {Array.from({ length: 4 - comparedItems.length }, (_, index) => (
+                      <th key={`empty-${index}`} scope="col" className="min-w-52 px-3 py-3">
+                        <div className="flex h-28 items-center justify-center rounded-xl border border-dashed border-slate-300 text-center text-xs text-slate-500 dark:border-slate-700">
+                          Add a material from the marketplace
+                        </div>
                       </th>
-                      {/* Item columns */}
-                      {comparedItems.map((item) => {
-                        const itemId = item._id || item.id;
-                        return (
-                          <th key={itemId} className="py-4 px-4 font-semibold text-sm w-[260px]">
-                            <div className="flex flex-col gap-3 relative group">
-                              <div className="relative w-full h-32 rounded-xl overflow-hidden bg-slate-100 border border-slate-200 dark:border-slate-800 shadow-sm">
-                                <Image
-                                  src={item.image || item.thumbnailUrl || '/images/image1.jpg'}
-                                  alt={item.title}
-                                  fill
-                                  className="object-cover"
-                                />
-                                <button
-                                  onClick={() => removeFromComparison(itemId)}
-                                  className="absolute top-2 right-2 bg-slate-900/80 hover:bg-rose-600 text-white rounded-full p-1.5 transition-all opacity-0 group-hover:opacity-100 shadow"
-                                  title="Remove item"
-                                >
-                                  <FaTimes className="w-3 h-3" />
-                                </button>
-                              </div>
-                              <div className="h-12 overflow-hidden flex flex-col justify-start">
-                                <h4 className="text-sm font-bold text-slate-800 dark:text-slate-100 line-clamp-2 leading-tight">
-                                  {item.title}
-                                </h4>
-                                <span className="text-[10px] text-slate-400 font-medium truncate mt-0.5">
-                                  by {item.author || 'Anonymous'}
-                                </span>
-                              </div>
-                            </div>
-                          </th>
-                        );
-                      })}
-                      {/* Fill space if less than 3 */}
-                      {comparedItems.length < 3 &&
-                        Array.from({ length: 3 - comparedItems.length }).map((_, i) => (
-                          <th key={i} className="py-4 px-4 w-[260px]">
-                            <div className="h-44 border border-dashed border-slate-200 dark:border-slate-800 rounded-xl flex items-center justify-center text-xs text-slate-400 font-medium">
-                              Select a material to add
-                            </div>
-                          </th>
-                        ))}
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {rows.map((row) => (
+                    <tr key={row.label}>
+                      <th scope="row" className="py-4 pr-3 text-xs font-bold uppercase text-slate-500">
+                        {row.label}
+                      </th>
+                      {row.values.map((value, index) => (
+                        <td
+                          key={getId(comparedItems[index])}
+                          className={`px-3 py-4 text-sm text-slate-700 dark:text-slate-200 ${
+                            row.hasDifferences ? 'bg-amber-50 font-semibold dark:bg-amber-950/30' : ''
+                          }`}
+                        >
+                          {row.label === 'Rating' && value !== 'Not rated' && (
+                            <FaStar className="mr-1 inline text-amber-500" aria-hidden="true" />
+                          )}
+                          {value}
+                        </td>
+                      ))}
+                      {Array.from({ length: 4 - comparedItems.length }, (_, index) => (
+                        <td key={`empty-${row.label}-${index}`} className="px-3 py-4 text-slate-300">
+                          —
+                        </td>
+                      ))}
                     </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-150 dark:divide-slate-800/80">
-                    {/* ROW: PRICE */}
-                    <tr className="hover:bg-slate-50/50 dark:hover:bg-slate-800/20 transition-colors">
-                      <td className="py-4 pr-4 text-xs font-bold text-slate-500 uppercase">
-                        Price
+                  ))}
+                  <tr>
+                    <th scope="row" className="py-4 pr-3 text-xs font-bold uppercase text-slate-500">
+                      Purchase
+                    </th>
+                    {comparedItems.map((item) => (
+                      <td key={getId(item)} className="px-3 py-4">
+                        <div className="flex flex-col items-start gap-2">
+                          <button
+                            type="button"
+                            onClick={() => addToCart(item)}
+                            className="rounded-lg bg-blue-700 px-3 py-2 text-xs font-bold text-white hover:bg-blue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"
+                          >
+                            Add to cart
+                          </button>
+                          <Link
+                            href={`/marketplace/${getId(item)}`}
+                            onClick={closeComparisonModal}
+                            className="text-xs font-semibold text-blue-700 underline hover:text-blue-900 dark:text-blue-300"
+                          >
+                            View material
+                          </Link>
+                        </div>
                       </td>
-                      {comparedItems.map((item) => {
-                        const itemId = item._id || item.id;
-                        return (
-                          <td key={itemId} className="py-4 px-4">
-                            <span className="inline-flex items-center gap-1.5 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-extrabold text-sm px-3 py-1.5 rounded-lg border border-blue-100 dark:border-blue-800/50">
-                              {item.price} <span className="text-[10px] font-bold text-blue-500">XLM</span>
-                            </span>
-                          </td>
-                        );
-                      })}
-                      {comparedItems.length < 3 &&
-                        Array.from({ length: 3 - comparedItems.length }).map((_, i) => (
-                          <td key={i} className="py-4 px-4 text-slate-300">—</td>
-                        ))}
-                    </tr>
+                    ))}
+                    {Array.from({ length: 4 - comparedItems.length }, (_, index) => (
+                      <td key={`empty-purchase-${index}`} className="px-3 py-4 text-slate-300">—</td>
+                    ))}
+                  </tr>
+                </tbody>
+              </table>
+            </div>
 
-                    {/* ROW: RATING */}
-                    <tr className="hover:bg-slate-50/50 dark:hover:bg-slate-800/20 transition-colors">
-                      <td className="py-4 pr-4 text-xs font-bold text-slate-500 uppercase">
-                        Rating
-                      </td>
-                      {comparedItems.map((item) => {
-                        const itemId = item._id || item.id;
-                        const rating = item.rating || 4.8;
-                        const likes = item.likes || 0;
-                        return (
-                          <td key={itemId} className="py-4 px-4">
-                            <div className="flex flex-col gap-1">
-                              <div className="flex items-center gap-1">
-                                <FaStar className="text-amber-400 w-4 h-4" />
-                                <span className="font-extrabold text-sm text-slate-800 dark:text-slate-100">
-                                  {rating.toFixed(1)}
-                                </span>
-                                <span className="text-xs text-slate-400 font-medium">/ 5.0</span>
-                              </div>
-                              <span className="text-[10px] text-slate-400 font-semibold uppercase">
-                                {likes} recommendation likes
-                              </span>
-                            </div>
-                          </td>
-                        );
-                      })}
-                      {comparedItems.length < 3 &&
-                        Array.from({ length: 3 - comparedItems.length }).map((_, i) => (
-                          <td key={i} className="py-4 px-4 text-slate-300">—</td>
-                        ))}
-                    </tr>
-
-                    {/* ROW: SUBJECT */}
-                    <tr className="hover:bg-slate-50/50 dark:hover:bg-slate-800/20 transition-colors">
-                      <td className="py-4 pr-4 text-xs font-bold text-slate-500 uppercase">
-                        Subject
-                      </td>
-                      {comparedItems.map((item) => {
-                        const itemId = item._id || item.id;
-                        return (
-                          <td key={itemId} className="py-4 px-4">
-                            <span className="inline-flex items-center bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 font-semibold text-xs px-2.5 py-1 rounded-md border border-indigo-100 dark:border-indigo-800/30">
-                              {item.subject || 'Academics'}
-                            </span>
-                          </td>
-                        );
-                      })}
-                      {comparedItems.length < 3 &&
-                        Array.from({ length: 3 - comparedItems.length }).map((_, i) => (
-                          <td key={i} className="py-4 px-4 text-slate-300">—</td>
-                        ))}
-                    </tr>
-
-                    {/* ROW: FILE FORMAT */}
-                    <tr className="hover:bg-slate-50/50 dark:hover:bg-slate-800/20 transition-colors">
-                      <td className="py-4 pr-4 text-xs font-bold text-slate-500 uppercase">
-                        File Format
-                      </td>
-                      {comparedItems.map((item) => {
-                        const itemId = item._id || item.id;
-                        return (
-                          <td key={itemId} className="py-4 px-4">
-                            <div className="flex items-center gap-2">
-                              {getFileIcon(item.storageKey || item.title)}
-                              <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
-                                {getFormatLabel(item.storageKey || item.title)} Document
-                              </span>
-                            </div>
-                          </td>
-                        );
-                      })}
-                      {comparedItems.length < 3 &&
-                        Array.from({ length: 3 - comparedItems.length }).map((_, i) => (
-                          <td key={i} className="py-4 px-4 text-slate-300">—</td>
-                        ))}
-                    </tr>
-
-                    {/* ROW: LICENSING TERMS */}
-                    <tr className="hover:bg-slate-50/50 dark:hover:bg-slate-800/20 transition-colors">
-                      <td className="py-4 pr-4 text-xs font-bold text-slate-500 uppercase">
-                        Licensing Terms
-                      </td>
-                      {comparedItems.map((item) => {
-                        const itemId = item._id || item.id;
-                        return (
-                          <td key={itemId} className="py-4 px-4">
-                            <p className="text-xs text-slate-600 dark:text-slate-300 font-medium leading-relaxed max-w-[240px] italic">
-                              &quot;{item.usageRights || 'Personal study access only. Not for resale or redistribution.'}&quot;
-                            </p>
-                          </td>
-                        );
-                      })}
-                      {comparedItems.length < 3 &&
-                        Array.from({ length: 3 - comparedItems.length }).map((_, i) => (
-                          <td key={i} className="py-4 px-4 text-slate-300">—</td>
-                        ))}
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Modal Footer */}
-              <div className="px-6 py-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/30 flex justify-end gap-3">
-                <button
-                  onClick={closeComparisonModal}
-                  className="px-5 py-2.5 bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 font-bold text-xs text-slate-700 dark:text-slate-200 rounded-xl transition-all"
-                >
-                  Close Contrast
-                </button>
-              </div>
-      </BottomSheet>
-    </>
+            <footer className="flex justify-end border-t border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-800 dark:bg-slate-900/30 sm:px-6">
+              <button
+                type="button"
+                onClick={closeComparisonModal}
+                className="inline-flex items-center gap-2 rounded-lg bg-slate-200 px-4 py-2 text-sm font-bold text-slate-800 hover:bg-slate-300 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+              >
+                <FaExchangeAlt aria-hidden="true" />
+                Close comparison
+              </button>
+            </footer>
+          </motion.section>
+        </div>
+      )}
+    </AnimatePresence>
   );
 }

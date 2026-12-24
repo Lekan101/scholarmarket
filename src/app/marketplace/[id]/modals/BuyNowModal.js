@@ -5,6 +5,7 @@ import Image from "next/image";
 import BottomSheet from "@/components/ui/BottomSheet";
 import { FaExclamationTriangle, FaTimes } from "react-icons/fa";
 import { useWallet } from "@/hooks/useWallet";
+import useFocusTrap from "@/hooks/useFocusTrap";
 import CheckoutReceiptModal from "../../../../../components/modals/CheckoutReceiptModal";
 import ConnectWalletModal from "./ConnectWalletModal";
 import TransactionStatusPanel from "@/components/transactions/TransactionStatusPanel";
@@ -229,6 +230,7 @@ export default function BuyNowModal({
     resetCheckout();
     onClose();
   };
+  const checkoutDialogRef = useFocusTrap(isOpen && !isReceiptVisible && !showWallet, handleClose);
 
   const handleDownload = async () => {
     if (!materialId || !address) return;
@@ -387,8 +389,32 @@ export default function BuyNowModal({
 
   return (
     <>
-      <BottomSheet isOpen={isOpen && !isReceiptVisible} onClose={handleClose} title="Complete payment to unlock" hideHeader size="lg">
-              <div className="relative w-full max-w-lg rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl">
+      <AnimatePresence>
+        {isOpen && !isReceiptVisible ? (
+          <>
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 0.5 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-[101] bg-black backdrop-blur-sm"
+              onClick={handleClose}
+            />
+
+            <motion.div
+              initial={{ opacity: 0, scale: 0.92, y: 50 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.92, y: 50 }}
+              className="fixed inset-0 z-[102] flex items-center justify-center p-4"
+            >
+              <div
+                ref={checkoutDialogRef}
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="checkout-dialog-title"
+                aria-describedby="checkout-dialog-description"
+                tabIndex={-1}
+                className="relative w-full max-w-lg rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl"
+              >
                 <button
                   type="button"
                   onClick={handleClose}
@@ -402,8 +428,8 @@ export default function BuyNowModal({
                   <p className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-400">
                     Access request
                   </p>
-                  <h2 className="mt-1 text-2xl font-bold text-slate-900">Complete payment to unlock</h2>
-                  <p className="mt-2 text-sm text-slate-600">
+                  <h2 id="checkout-dialog-title" className="mt-1 text-2xl font-bold text-slate-900">Complete payment to unlock</h2>
+                  <p id="checkout-dialog-description" className="mt-2 text-sm text-slate-700">
                     We will create a pending access request first. The material unlocks only after payment is confirmed.
                   </p>
                 </div>
@@ -418,10 +444,11 @@ export default function BuyNowModal({
                 ) : null}
 
                 <div className="mb-4">
-                  <label className="mb-2 block text-xs font-semibold text-slate-600">
+                  <label htmlFor="checkout-buyer-email" className="mb-2 block text-xs font-semibold text-slate-700">
                     EMAIL ADDRESS
                   </label>
                   <input
+                    id="checkout-buyer-email"
                     type="email"
                     value={email}
                     onChange={(event) => setEmail(event.target.value)}
@@ -431,10 +458,11 @@ export default function BuyNowModal({
                 </div>
 
                 <div className="mb-4">
-                  <label className="mb-2 block text-xs font-semibold text-slate-600">
+                  <label htmlFor="checkout-payment-asset" className="mb-2 block text-xs font-semibold text-slate-700">
                     PAYMENT ASSET
                   </label>
                   <select
+                    id="checkout-payment-asset"
                     value={selectedAsset.code}
                     onChange={(event) =>
                       setSelectedAsset(

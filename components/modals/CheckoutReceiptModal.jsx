@@ -1,6 +1,7 @@
 "use client";
 
-import BottomSheet from "@/components/ui/BottomSheet";
+import { AnimatePresence, motion } from "framer-motion";
+import useFocusTrap from "@/hooks/useFocusTrap";
 import {
   FaCheckCircle,
   FaCloudDownloadAlt,
@@ -120,6 +121,7 @@ export default function CheckoutReceiptModal({
         timeStyle: "short",
       }).format(new Date(purchasedAt))
     : "Just now";
+  const receiptRef = useFocusTrap(isOpen, isBusy ? () => {} : onClose);
 
   return (
     <BottomSheet isOpen={isOpen} onClose={() => { if (!isBusy) onClose?.(); }} title={copy.title} hideHeader size="xl">
@@ -143,6 +145,27 @@ export default function CheckoutReceiptModal({
               }
             }
           `}</style>
+          <motion.div
+            className="modal-backdrop fixed inset-0 z-[110] bg-slate-950/70 backdrop-blur-md no-print"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={isBusy ? undefined : onClose}
+          />
+
+          <motion.div
+            ref={receiptRef}
+            tabIndex={-1}
+            className="fixed inset-0 z-[120] flex items-center justify-center overflow-y-auto p-4 sm:p-6 no-print"
+            initial={{ opacity: 0, y: 24, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 24, scale: 0.97 }}
+            transition={{ type: "spring", damping: 24, stiffness: 260 }}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="checkout-receipt-title"
+            aria-describedby="checkout-receipt-description"
+          >
             <div className="checkout-receipt-modal relative w-full max-w-2xl overflow-hidden rounded-[2rem] border border-white/70 bg-white shadow-2xl shadow-slate-950/20">
               <div className={`absolute inset-x-0 top-0 h-40 bg-gradient-to-br ${classes.ring}`} />
               <div className="absolute -right-16 -top-20 h-48 w-48 rounded-full bg-white/40 blur-3xl" />
@@ -176,7 +199,7 @@ export default function CheckoutReceiptModal({
                   ) : null}
                 </div>
 
-                <p className="max-w-xl text-sm leading-6 text-slate-600 sm:text-base">
+                <p id="checkout-receipt-description" className="max-w-xl text-sm leading-6 text-slate-700 sm:text-base">
                   {copy.message}
                 </p>
 

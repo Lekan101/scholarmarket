@@ -64,7 +64,7 @@ export function normalizeAnalyticsRange({ from, to, fromProvided = false, toProv
 
   return {
     from: new Date(Math.floor(parsedFrom.getTime() / MINUTE_MS) * MINUTE_MS),
-    to: new Date(Math.ceil(parsedTo.getTime() / MINUTE_MS) * MINUTE_MS),
+    to: new Date(Math.ceil((parsedTo.getTime() + 1) / MINUTE_MS) * MINUTE_MS - 1),
   };
 }
 
