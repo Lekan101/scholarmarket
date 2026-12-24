@@ -3,6 +3,7 @@
 import { useMarketplaceMaterials } from "@/hooks/api/useMaterials";
 import Link from "next/link";
 import Image from "next/image";
+import SaveMaterialButton from "./SaveMaterialButton";
 import { FaHeart } from "react-icons/fa";
 
 function getPreviewImage(material) {
@@ -73,8 +74,9 @@ export default function RecommendedMaterials({ currentId, subject, category, lev
           {recommendations.map((material) => {
             const materialId = material._id || material.id;
             return (
+              <article key={materialId} className="relative">
+              <SaveMaterialButton material={material} />
               <Link
-                key={materialId}
                 href={`/marketplace/${materialId}`}
                 className="bg-white border border-gray-200 rounded-xl overflow-hidden shadow-sm hover:shadow-md hover:border-blue-300 transition-all group block"
               >
@@ -109,6 +111,7 @@ export default function RecommendedMaterials({ currentId, subject, category, lev
                   </div>
                 </div>
               </Link>
+              </article>
             );
           })}
         </div>

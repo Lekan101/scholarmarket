@@ -1,0 +1,17 @@
+{
+  "name": "ScholarMarket",
+  "short_name": "ScholarMarket",
+  "description": "Access your learning materials online and offline.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#fffaf6",
+  "theme_color": "#1e40af",
+  "icons": [
+    {
+      "src": "/logo.png",
+      "sizes": "any",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -32,7 +32,7 @@ export async function GET(request) {
     return NextResponse.json({ items: page.items, nextCursor: page.nextCursor, hasMore: page.hasMore });
   } catch (error) {
     if (error.code === "INVALID_CURSOR") {
-      return NextResponse.json({ error: error.message }, { status: 400 });
+      return NextResponse.json({ error: "Invalid pagination cursor" }, { status: 400 });
     }
     logger.error("[admin/disputes] GET error:", error);
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });

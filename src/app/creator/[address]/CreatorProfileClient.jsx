@@ -1,5 +1,6 @@
 'use client';
 
+import SaveMaterialButton from "@/components/materials/SaveMaterialButton";
 import { useState, useEffect } from 'react';
 import { notFound, useParams } from 'next/navigation';
 import Image from 'next/image';
@@ -481,8 +482,9 @@ function CreatorProfileContent({ address: initialAddress, initialProfile, initia
                         <article
                           key={materialId}
                           role="listitem"
-                          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm hover:shadow-md hover:border-blue-400/40 dark:hover:border-blue-800/40 transition-all duration-300 flex flex-col group"
+                          className="relative bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm hover:shadow-md hover:border-blue-400/40 dark:hover:border-blue-800/40 transition-all duration-300 flex flex-col group"
                         >
+                          <SaveMaterialButton material={material} />
                           {/* Card Thumbnail */}
                           <div className="relative w-full h-32 bg-slate-100 dark:bg-slate-800 overflow-hidden border-b border-slate-100 dark:border-slate-800">
                             <Image
@@ -548,7 +550,7 @@ function CreatorProfileContent({ address: initialAddress, initialProfile, initia
                                   }`}
                                 >
                                   <FaExchangeAlt className="w-2.5 h-2.5" />
-                                  {isAlreadyInComp ? 'Contrasted' : 'Contrast'}
+                                  {isAlreadyInComp ? 'Added' : 'Add to Compare'}
                                 </button>
 
                                 {/* Cart button */}

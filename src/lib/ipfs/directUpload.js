@@ -27,7 +27,8 @@ export function validateUploadDescriptor({ name, mimeType, size, kind = "materia
 
 export async function createDirectUpload(descriptor, uploader) {
   const uploadId = crypto.randomUUID();
-  const url = await pinata.upload.public.createSignedURL({
+  const network = descriptor.kind === "thumbnail" ? pinata.upload.public : pinata.upload.private;
+  const url = await network.createSignedURL({
     expires: SIGNED_URL_TTL_SECONDS,
     name: descriptor.name,
     mimeTypes: [descriptor.mimeType],
@@ -44,7 +45,7 @@ export async function createDirectUpload(descriptor, uploader) {
 function readUploadToken(token, uploader, kind) {
   const payload = jwt.verify(token, secret(), { algorithms: ["HS256"] });
   if (payload.uploader !== uploader.toLowerCase() || payload.kind !== kind) throw new Error("Upload token does not match this request");
-  return validateUploadDescriptor(payload);
+  return { ...validateUploadDescriptor(payload), uploadId: payload.uploadId };
 }
 
 async function headerFile(url, descriptor) {
@@ -63,14 +64,15 @@ async function headerFile(url, descriptor) {
 export async function verifyDirectUpload({ cid, token, uploader, kind = "material" }) {
   if (typeof cid !== "string" || cid.length < 20 || cid.length > 128) throw new Error("Invalid CID");
   const descriptor = readUploadToken(token, uploader, kind);
-  const result = await pinata.files.public.list().cid(cid).limit(2);
-  const pinned = result.files?.find(file => file.cid === cid);
+  const network = kind === "thumbnail" ? pinata.files.public : pinata.files.private;
+  const result = await network.list().cid(cid).limit(2);
+  const pinned = result.files?.find(file => file.cid === cid && file.keyvalues?.scholarmarketUploadId === descriptor.uploadId);
   if (!pinned) throw new Error("Pinned file not found");
   const size = Number(pinned.size);
   const mimeType = pinned.mimeType || pinned.mime_type;
   if (size !== descriptor.size || mimeType !== descriptor.mimeType) throw new Error("Pinned file size or type does not match the declared upload");
-  const url = await pinata.gateways.public.convert(cid);
+  const url = kind === "thumbnail" ? await pinata.gateways.public.convert(cid) : await pinata.gateways.private.createAccessLink({ cid, expires: 30 });
   const validation = await validateUploadedFile(await headerFile(url, descriptor), kind === "thumbnail" ? ALLOWED_IMAGE_TYPES : ALLOWED_FILE_TYPES);
   if (!validation.valid) throw new Error(validation.reason);
-  return { ...descriptor, type: descriptor.mimeType, cid, url };
+  return { ...descriptor, type: descriptor.mimeType, cid, url: kind === "thumbnail" ? url : null };
 }

@@ -170,13 +170,13 @@ export function buildIncompletePipeline(materialIdStrings) {
   ];
 }
 
-/** Bucket completed purchases by day across the rolling 7-day window. */
-export function buildChartPipeline(completedMatch, sevenDaysAgo) {
+/** Bucket completed purchases by day across the requested UTC calendar range. */
+export function buildChartPipeline(completedMatch, from, to) {
   return [
     {
       $match: {
         ...completedMatch,
-        purchasedAt: { $gte: sevenDaysAgo },
+        purchasedAt: { $gte: from, $lte: to },
       },
     },
     {
@@ -299,36 +299,57 @@ export function buildTopMaterials(creatorMaterials, topMaterialsAgg, saveCounts)
     .slice(0, 5);
 }
 
-/** Merge purchase buckets, material uploads and saves into the 7-day chart. */
-export function buildChartData({ chartAgg, creatorMaterials, savedDocs, sevenDaysAgo }) {
+/** Merge purchase buckets, material uploads and saves into the requested chart range. */
+export function buildChartData({ chartAgg = [], creatorMaterials = [], savedDocs = [], from, to, sevenDaysAgo }) {
   const chartMap = Object.fromEntries(
     chartAgg.map((d) => [d._id, { revenue: d.revenue ?? 0, orders: d.orders ?? 0 }])
   );
   const uploadMap = new Map();
   const interestMap = new Map();
+  const requestedStart = from
+    ? new Date(from)
+    : sevenDaysAgo
+      ? new Date(sevenDaysAgo)
+      : startOfSevenDayWindow();
+  const requestedEnd = to
+    ? new Date(to)
+    : new Date(requestedStart.getTime() + 6 * 24 * 60 * 60 * 1000);
+  const start = new Date(Date.UTC(
+    requestedStart.getUTCFullYear(),
+    requestedStart.getUTCMonth(),
+    requestedStart.getUTCDate()
+  ));
+  const end = new Date(Date.UTC(
+    requestedEnd.getUTCFullYear(),
+    requestedEnd.getUTCMonth(),
+    requestedEnd.getUTCDate()
+  ));
+  const maxRangeStart = new Date(end.getTime() - 365 * 24 * 60 * 60 * 1000);
+  const seriesStart = start < maxRangeStart ? maxRangeStart : start;
+  const rangeDays = Math.max(1, Math.floor((end.getTime() - seriesStart.getTime()) / (24 * 60 * 60 * 1000)) + 1);
+  const dayKey = (date) => date.toISOString().slice(0, 10);
 
   for (const material of creatorMaterials) {
     const createdAt = new Date(material.createdAt || 0);
-    if (!Number.isNaN(createdAt.getTime()) && createdAt >= sevenDaysAgo) {
-      const key = createdAt.toISOString().slice(0, 10);
+    if (!Number.isNaN(createdAt.getTime()) && createdAt >= seriesStart && createdAt <= end) {
+      const key = dayKey(createdAt);
       uploadMap.set(key, (uploadMap.get(key) ?? 0) + 1);
     }
   }
 
   for (const saved of savedDocs) {
     const savedAt = new Date(saved.savedAt || 0);
-    if (!Number.isNaN(savedAt.getTime()) && savedAt >= sevenDaysAgo) {
-      const key = savedAt.toISOString().slice(0, 10);
+    if (!Number.isNaN(savedAt.getTime()) && savedAt >= seriesStart && savedAt <= end) {
+      const key = dayKey(savedAt);
       interestMap.set(key, (interestMap.get(key) ?? 0) + 1);
     }
   }
 
-  return Array.from({ length: 7 }, (_, i) => {
-    const day = new Date(sevenDaysAgo);
-    day.setDate(day.getDate() + i);
-    const key = day.toISOString().slice(0, 10);
+  return Array.from({ length: rangeDays }, (_, i) => {
+    const day = new Date(seriesStart.getTime() + i * 24 * 60 * 60 * 1000);
+    const key = dayKey(day);
     return {
-      day: DAY_LABELS[day.getDay()],
+      day: key,
       revenue: chartMap[key]?.revenue ?? 0,
       orders: chartMap[key]?.orders ?? 0,
       uploads: uploadMap.get(key) ?? 0,
@@ -368,10 +389,13 @@ export function buildEmptyAnalytics(from, to) {
     savedCount: 0,
     completedOrders: 0,
     hasActivity: false,
-    chartData: buildEmptyChart(),
+    chartData: buildChartData({ from, to }),
     topMaterials: [],
     recentOrders: [],
     withdrawals: [],
+    totalViews: 0,
+    conversionRate: null,
+    averageRating: null,
     dateRange: {
       from: from.toISOString(),
       to: to.toISOString(),
@@ -395,6 +419,9 @@ const MATERIAL_PROJECTION = {
   downloadCount: 1,
   reviewsCount: 1,
   reviewCount: 1,
+  averageScore: 1,
+  averageRating: 1,
+  rating: 1,
 };
 
 /** Fetch a creator's materials with only the fields the aggregations need. */
@@ -440,8 +467,6 @@ export async function computeCreatorAnalytics(creatorAddress, from, to) {
     }
 
     const completedMatch = buildCompletedMatch(materialIdStrings);
-    const sevenDaysAgo = startOfSevenDayWindow();
-
     const [
       allTimeAgg,
       monthlySalesAgg,
@@ -456,7 +481,7 @@ export async function computeCreatorAnalytics(creatorAddress, from, to) {
       purchases.aggregate(buildAllTimeRevenuePipeline(completedMatch)).toArray(),
       purchases.aggregate(buildMonthlySalesPipeline(completedMatch, from, to)).toArray(),
       purchases.aggregate(buildIncompletePipeline(materialIdStrings)).toArray(),
-      purchases.aggregate(buildChartPipeline(completedMatch, sevenDaysAgo)).toArray(),
+      purchases.aggregate(buildChartPipeline(completedMatch, from, to)).toArray(),
       purchases.aggregate(buildTopMaterialsPipeline(completedMatch)).toArray(),
       purchases
         .find(completedMatch)
@@ -493,12 +518,23 @@ export async function computeCreatorAnalytics(creatorAddress, from, to) {
       (total, material) => total + getMaterialActivity(material),
       0
     );
+    const totalViews = creatorMaterials.reduce(
+      (total, material) =>
+        total + Math.max(Number(material.views) || 0, Number(material.viewCount) || 0),
+      0
+    );
+    const ratings = creatorMaterials
+      .map((material) => Number(material.averageScore ?? material.averageRating ?? material.rating))
+      .filter((rating) => Number.isFinite(rating) && rating > 0);
+    const averageRating = ratings.length
+      ? ratings.reduce((total, rating) => total + rating, 0) / ratings.length
+      : null;
     const publishedCount = creatorMaterials.filter((m) => m.visibility !== "private").length;
     const draftCount = creatorMaterials.length - publishedCount;
 
     const saveCounts = countSavesByMaterial(savedDocs);
     const topMaterials = buildTopMaterials(creatorMaterials, topMaterialsAgg, saveCounts);
-    const chartData = buildChartData({ chartAgg, creatorMaterials, savedDocs, sevenDaysAgo });
+    const chartData = buildChartData({ chartAgg, creatorMaterials, savedDocs, from, to });
     const recentOrders = buildRecentOrders(recentOrdersDocs, materialTitleMap);
 
     let withdrawals = [];
@@ -532,6 +568,9 @@ export async function computeCreatorAnalytics(creatorAddress, from, to) {
       learnerInterest,
       savedCount,
       completedOrders: totalSales,
+      totalViews,
+      conversionRate: totalViews > 0 ? (totalSales / totalViews) * 100 : null,
+      averageRating,
       hasActivity:
         creatorMaterials.length > 0 ||
         totalSales > 0 ||

@@ -3,6 +3,8 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import RecommendedMaterials from '../RecommendedMaterials';
 
+vi.mock('@/components/materials/SaveMaterialButton', () => ({ default: () => null }));
+
 const mockUseMarketplaceMaterials = vi.fn();
 
 vi.mock('@/hooks/api/useMaterials', () => ({

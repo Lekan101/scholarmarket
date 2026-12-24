@@ -1,3 +1,4 @@
+import { publicMaterial } from "@/lib/materials/publicMaterial";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
@@ -12,7 +13,7 @@ const PAGE_SIZE = 10;
 
 function sanitizeMaterial(doc) {
   if (!doc) return doc;
-  const { storageKey, fileUrl, metadataUrl, ...safe } = doc;
+  const safe = publicMaterial(doc);
   return safe;
 }
 

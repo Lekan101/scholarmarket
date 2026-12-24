@@ -1,5 +1,14 @@
 # Esure Docs
 
+[![Frontend CI](https://github.com/ScholarMarket/scholarmarket/actions/workflows/frontend.yml/badge.svg?branch=main)](https://github.com/ScholarMarket/scholarmarket/actions/workflows/frontend.yml)
+[![Contracts CI](https://github.com/ScholarMarket/scholarmarket/actions/workflows/contracts.yml/badge.svg?branch=main)](https://github.com/ScholarMarket/scholarmarket/actions/workflows/contracts.yml)
+[![Backend CI](https://github.com/ScholarMarket/scholarmarket/actions/workflows/backend.yml/badge.svg?branch=main)](https://github.com/ScholarMarket/scholarmarket/actions/workflows/backend.yml)
+[![Test Suite](https://github.com/ScholarMarket/scholarmarket/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/ScholarMarket/scholarmarket/actions/workflows/tests.yml)
+[![Security Guardrails](https://github.com/ScholarMarket/scholarmarket/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/ScholarMarket/scholarmarket/actions/workflows/security.yml)
+[![codecov](https://codecov.io/gh/ScholarMarket/scholarmarket/graph/badge.svg?branch=main)](https://codecov.io/gh/ScholarMarket/scholarmarket)
+[![Node.js Version](https://img.shields.io/badge/node-%3E%3D20.0.0-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![Stellar Network](https://img.shields.io/badge/stellar-testnet%20%7C%20mainnet-08B5E5?logo=stellar&logoColor=white)](https://stellar.org)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 The documentation source for the Esure project.
 
 ## Product definition

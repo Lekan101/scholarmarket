@@ -77,3 +77,45 @@ test("buildMarketplaceSort supports newest, rating, popular, and price order", (
   assert.deepEqual(buildMarketplaceSort("price_asc"), { price: 1, createdAt: -1 });
   assert.deepEqual(buildMarketplaceSort("price_desc"), { price: -1, createdAt: -1 });
 });
+
+test("buildMarketplaceDiscoveryQuery only lists published materials", () => {
+  for (const [input, options] of [
+    [{}, {}],
+    [{ search: "cell biology" }, {}],
+    [{ search: "biology" }, { searchMode: "text" }],
+    [{ subject: "biology", minPrice: "1", contentType: "pdf", newest: "7d" }, {}],
+  ]) {
+    const query = buildMarketplaceDiscoveryQuery(params(input), options);
+    assert.equal(query.status, "published");
+    assert.equal(query.visibility, "public");
+    assert.equal(query.deletedAt, null);
+  }
+});
+
+test("publish-legacy-public-materials migration backfills only status-less public materials", async () => {
+  const { up, down, LEGACY_PUBLIC_MATCH } = await import(
+    "../../migrations/20261223000100-publish-legacy-public-materials.mjs"
+  );
+  const calls = [];
+  const db = {
+    collection(name) {
+      return {
+        async updateMany(filter, update) {
+          calls.push({ name, filter, update });
+          return { matchedCount: 3, modifiedCount: 3 };
+        },
+      };
+    },
+  };
+
+  assert.deepEqual(await up(db), { matched: 3, modified: 3 });
+  assert.deepEqual(calls, [
+    {
+      name: "materials",
+      filter: { visibility: "public", deletedAt: null, status: { $exists: false } },
+      update: { $set: { status: "published" } },
+    },
+  ]);
+  assert.deepEqual(LEGACY_PUBLIC_MATCH, calls[0].filter);
+  assert.deepEqual(await down(), { skipped: true });
+});

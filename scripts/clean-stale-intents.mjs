@@ -22,7 +22,8 @@ import { ACTIVE_CHECKOUT_STATUSES, CHECKOUT_INTENT_TTL_SECONDS } from "../src/li
 
 const MONGODB_URI = process.env.MONGODB_URI;
 const DB_NAME = process.env.MONGODB_DB || "scholarmarket";
-const FORCE_DELETE = process.argv.includes("--force-delete");
+const DRY_RUN = process.argv.includes("--dry-run") || process.env.DRY_RUN === "true";
+const FORCE_DELETE = !DRY_RUN && process.argv.includes("--force-delete");
 const STALE_HOURS = Number(process.env.STALE_HOURS ?? String(CHECKOUT_INTENT_TTL_SECONDS / 3600));
 const COLLECTION = "checkout_intents";
 

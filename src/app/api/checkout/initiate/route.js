@@ -13,6 +13,7 @@ import { withIdempotency } from "@/lib/api/idempotency";
 import { API_RATE_LIMITS } from "@/lib/api/rateLimitConfig";
 import { withRequestLogger } from "@/lib/logger";
 import { CHECKOUT_INTENT_TTL_SECONDS } from "@/lib/db/ttl";
+import { checkoutMemoHash } from '@/lib/stellar/checkoutMemo';
 
 const handleInitiateCheckout = withIdempotency(async function initiateCheckoutHandler(req, context, requestLogger) {
   try {
@@ -121,13 +122,20 @@ const handleInitiateCheckout = withIdempotency(async function initiateCheckoutHa
     };
 
     const result = await db.collection('checkout_intents').insertOne(checkoutIntent);
+    const checkoutId = String(result.insertedId);
+    const checkoutMemo = checkoutMemoHash(checkoutId);
+    await db.collection('checkout_intents').updateOne(
+      { _id: result.insertedId },
+      { $set: { checkoutId, checkoutMemo } },
+    );
 
     return NextResponse.json({
       success: true,
-      checkoutId: result.insertedId,
+      checkoutId,
       checkout: {
         ...checkoutWithTax,
-        checkoutId: result.insertedId,
+        checkoutId,
+        checkoutMemo,
         expiresAt: checkoutIntent.expiresAt,
         discountCode: checkoutIntent.discountCode,
         discountPercentage: checkoutIntent.discountPercentage,

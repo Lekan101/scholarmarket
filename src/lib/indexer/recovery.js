@@ -1,7 +1,7 @@
-import { withFailover } from '@/lib/stellar/horizonClient';
-import { applyIndexedEvent } from '@/lib/indexer/stellarIndexer';
-import { COLLECTIONS } from '@/lib/backend/schemaContracts';
-import logger from '@/lib/logger';
+import { withFailover } from '../stellar/horizonClient.js';
+import { applyIndexedEvent } from './stellarIndexer.js';
+import { COLLECTIONS } from '../backend/schemaContracts.js';
+import logger from '../logger.js';
 
 const DEFAULT_LOOKBACK_LEDGERS = Number(process.env.RECOVERY_LOOKBACK_LEDGERS || 200);
 const DEFAULT_ACCOUNT = process.env.STELLAR_ADMIN_PUBLIC_KEY || '';
@@ -63,6 +63,7 @@ export async function findMissingTransactions({ db, accountId, limit = 200 }) {
  * @returns {object}   - Normalised event object
  */
 function operationToEvent(op) {
+  const memoHash = normalizeCheckoutMemo(op.memo, op.memo_type);
   return {
     id: op.transaction_hash,
     type: 'purchase.completed',
@@ -72,6 +73,7 @@ function operationToEvent(op) {
     sellerAddress: op.to,
     amount: op.amount,
     asset: op.asset_code || 'XLM',
+    ...(memoHash ? { checkoutMemo: memoHash } : {}),
     source: 'recovery',
   };
 }
@@ -91,7 +93,25 @@ export async function reprocessMissingTransactions({ db, operations }) {
   const errors = [];
 
   for (const op of operations) {
-    const event = operationToEvent(op);
+    let enrichedOperation = op;
+    if (op.transaction_hash) {
+      try {
+        // Payment operations don't carry the transaction memo; fetch the
+        // transaction so recovery can correlate the payment with an intent.
+        const transaction = await getTransaction(op.transaction_hash);
+        enrichedOperation = {
+          ...op,
+          memo: transaction?.memo,
+          memo_type: transaction?.memo_type,
+        };
+      } catch (err) {
+        logger.warn(
+          { txHash: op.transaction_hash, err: err.message },
+          'Recovery: could not read transaction memo'
+        );
+      }
+    }
+    const event = operationToEvent(enrichedOperation);
 
     try {
       const result = await applyIndexedEvent(db, event);

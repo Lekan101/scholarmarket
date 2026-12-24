@@ -18,6 +18,7 @@ function material(title, fields = {}) {
     subject: "biology",
     category: "science",
     price: 4,
+    status: "published",
     visibility: "public",
     deletedAt: null,
     createdAt: new Date("2026-01-01T00:00:00Z"),
@@ -32,6 +33,7 @@ const MATERIALS = [
   material("World History", { subject: "history", category: "humanities", price: 80, tags: ["empires"] }),
   material("Hidden biology draft", { visibility: "private" }),
   material("Deleted biology notes", { deletedAt: new Date() }),
+  material("Unreviewed biology outline", { status: "draft" }),
 ];
 
 const search = (params, options = {}) =>
@@ -68,6 +70,7 @@ test("search covers tags and keeps hidden and deleted materials out", async () =
   assert.deepEqual(titles(await search({ search: "empires" })), ["World History"]);
   assert.equal((await search({ search: "draft" })).total, 0);
   assert.equal((await search({ search: "deleted" })).total, 0);
+  assert.equal((await search({ search: "unreviewed" })).total, 0);
 });
 
 test("partial and misspelled words are replaced by the closest word in the catalog", async () => {

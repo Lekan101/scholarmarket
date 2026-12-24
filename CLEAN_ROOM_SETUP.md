@@ -7,6 +7,25 @@ Verify a fresh checkout end-to-end on Testnet-only defaults across both POSIX sh
 - Node.js 20+ and npm (matching `package-lock.json` in each package).
 - Run commands from the repository root (`Esure/`), `esure-backend/`, `esure-frontend/`, or `esure-cli/`.
 
+## Local MongoDB and Redis
+
+```bash
+docker compose up -d
+docker compose ps   # both services should report "healthy"
+npm run migrate     # creates collections, validators and indexes
+```
+
+`docker-compose.yml` binds MongoDB to `127.0.0.1:27017` and Redis to `127.0.0.1:6379`, so neither is reachable from the local network. Point the app at them in `.env.local`:
+
+```bash
+MONGODB_URI=mongodb://localhost:27017/scholarmarket
+REDIS_URL=redis://localhost:6379
+```
+
+To enable MongoDB authentication, set `MONGO_ROOT_USER` and `MONGO_ROOT_PASSWORD` before the first `docker compose up` (they only apply to an empty volume) and include them in the URI: `mongodb://<user>:<password>@localhost:27017/scholarmarket?authSource=admin`.
+
+Indexes are created only by migrations (`npm run migrate`). No setup script inserts sample data.
+
 ## POSIX (macOS / Linux — bash/zsh)
 
 ```bash

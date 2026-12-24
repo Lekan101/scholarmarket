@@ -15,7 +15,11 @@ export async function POST(request) {
       if (!uploader) return NextResponse.json({ error: "Wallet address required" }, { status: 400 });
       return NextResponse.json(await createDirectUpload(descriptor, uploader));
     } catch (error) {
-      return NextResponse.json({ error: error.message || "Invalid upload request" }, { status: 400 });
+      const isTyped = error?.name === "ValidationError" || error?.name === "HttpError";
+      return NextResponse.json(
+        { error: isTyped ? error.message : "Invalid upload request" },
+        { status: isTyped ? (error.status || 400) : 400 },
+      );
     }
   });
 }

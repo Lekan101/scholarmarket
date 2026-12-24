@@ -4,6 +4,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { FaHistory, FaTrash } from "react-icons/fa";
 import { useRecentlyViewed } from "@/hooks/useRecentlyViewed";
+import SaveMaterialButton from "./SaveMaterialButton";
 import ClearRecentlyViewedButton from "@/components/materials/ClearRecentlyViewedButton";
 import { motion } from "framer-motion";
 
@@ -40,6 +41,7 @@ export default function RecentlyViewedMaterials() {
               key={materialId}
               className="group relative flex-shrink-0 w-40 bg-white border border-gray-200 rounded-xl overflow-hidden shadow-sm hover:shadow-md hover:border-indigo-200 transition-all"
             >
+              <SaveMaterialButton material={material} className="!left-2 !right-auto !top-2" />
               <Link
                 href={`/marketplace/${materialId}`}
                 className="block"

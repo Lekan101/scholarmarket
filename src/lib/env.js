@@ -41,13 +41,12 @@ function requiredWhenSet(name, value, errors, dependencyValue, { productionOnly 
 
 export function validateRuntimeEnv() {
   const errors = [];
-  const production = process.env.NODE_ENV === "production";
 
-  required("NEXT_PUBLIC_APP_URL", process.env.NEXT_PUBLIC_APP_URL, errors, { productionOnly: production });
-  required("MONGODB_URI", process.env.MONGODB_URI, errors, { productionOnly: production });
-  required("JWT_SECRET", process.env.JWT_SECRET, errors, { productionOnly: production });
-  required("PINATA_JWT", process.env.PINATA_JWT, errors, { productionOnly: production });
-  required("NEXT_PUBLIC_GATEWAY_URL", process.env.NEXT_PUBLIC_GATEWAY_URL, errors, { productionOnly: production });
+  required("NEXT_PUBLIC_APP_URL", process.env.NEXT_PUBLIC_APP_URL, errors, { productionOnly: true });
+  required("MONGODB_URI", process.env.MONGODB_URI, errors, { productionOnly: true });
+  required("JWT_SECRET", process.env.JWT_SECRET, errors, { productionOnly: true });
+  required("PINATA_JWT", process.env.PINATA_JWT, errors, { productionOnly: true });
+  required("NEXT_PUBLIC_GATEWAY_URL", process.env.NEXT_PUBLIC_GATEWAY_URL, errors, { productionOnly: true });
 
   const materialContract = process.env.NEXT_PUBLIC_MATERIAL_REGISTRY_CONTRACT_ID;
   const purchaseContract = process.env.NEXT_PUBLIC_PURCHASE_MANAGER_CONTRACT_ID;
@@ -58,30 +57,32 @@ export function validateRuntimeEnv() {
     "NEXT_PUBLIC_STELLAR_RPC_URL",
     process.env.NEXT_PUBLIC_STELLAR_RPC_URL,
     errors,
-    hasContract,
-    { productionOnly: production }
+    hasContract
   );
   optionalWhenEnabled(
     "NEXT_PUBLIC_HORIZON_URL",
     process.env.NEXT_PUBLIC_HORIZON_URL,
     errors,
-    hasContract,
-    { productionOnly: production }
+    hasContract
   );
 
   requiredWhenSet(
     "NEXT_PUBLIC_MATERIAL_REGISTRY_CONTRACT_ID",
     process.env.NEXT_PUBLIC_MATERIAL_REGISTRY_CONTRACT_ID,
     errors,
-    process.env.NEXT_PUBLIC_STELLAR_RPC_URL,
-    { productionOnly: production }
+    process.env.NEXT_PUBLIC_STELLAR_RPC_URL
   );
   requiredWhenSet(
     "NEXT_PUBLIC_PURCHASE_MANAGER_CONTRACT_ID",
     process.env.NEXT_PUBLIC_PURCHASE_MANAGER_CONTRACT_ID,
     errors,
-    process.env.NEXT_PUBLIC_STELLAR_RPC_URL,
-    { productionOnly: production }
+    process.env.NEXT_PUBLIC_STELLAR_RPC_URL
+  );
+  requiredWhenSet(
+    "NEXT_PUBLIC_SOROBAN_CONTRACT_ID",
+    process.env.NEXT_PUBLIC_SOROBAN_CONTRACT_ID,
+    errors,
+    process.env.NEXT_PUBLIC_STELLAR_RPC_URL
   );
 
   if (process.env.NODE_ENV === "production") {

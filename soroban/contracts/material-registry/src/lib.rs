@@ -338,34 +338,7 @@ impl MaterialRegistry {
         material_id: BytesN<32>,
         status: MaterialStatus,
     ) -> Result<(), RegistryError> {
-        let mut record = get_material_record(&env, &material_id)?;
-        require_creator_or_upgrade_admin(&env, &record.creator, &actor)?;
-
-        if record.status == status {
-            return Ok(());
-        }
-
-        record.status = status;
-        record.paused = status == MaterialStatus::Paused;
-        record.updated_ledger = env.ledger().sequence();
-        put_material_sale(&env, &material_id, &sale_state_from_record(&record));
-
-        MaterialStatusUpdatedEvent {
-            material_id: material_id.clone(),
-            creator: record.creator.clone(),
-            status,
-        }
-        .publish(&env);
-
-        MaterialStatusChangedEvent {
-            material_id,
-            creator: record.creator,
-            paused: record.paused,
-            status,
-        }
-        .publish(&env);
-
-        Ok(())
+        transition(&env, &actor, &material_id, |_| status)
     }
 
     pub fn set_material_paused(
@@ -374,12 +347,7 @@ impl MaterialRegistry {
         material_id: BytesN<32>,
         paused: bool,
     ) -> Result<(), RegistryError> {
-        let status = if paused {
-            MaterialStatus::Paused
-        } else {
-            MaterialStatus::Active
-        };
-        Self::set_material_status(env, actor, material_id, status)
+        transition(&env, &actor, &material_id, |_| paused_status(paused))
     }
 
     pub fn toggle_material_paused(
@@ -387,8 +355,9 @@ impl MaterialRegistry {
         actor: Address,
         material_id: BytesN<32>,
     ) -> Result<(), RegistryError> {
-        let record = get_material_record(&env, &material_id)?;
-        Self::set_material_paused(env, actor, material_id, !record.paused)
+        transition(&env, &actor, &material_id, |current| {
+            paused_status(current == MaterialStatus::Active)
+        })
     }
 
     pub fn is_material_paused(env: Env, material_id: BytesN<32>) -> Result<bool, RegistryError> {
@@ -402,7 +371,7 @@ impl MaterialRegistry {
         material_id: BytesN<32>,
         active: bool,
     ) -> Result<(), RegistryError> {
-        Self::set_material_paused(env, actor, material_id, !active)
+        transition(&env, &actor, &material_id, |_| paused_status(!active))
     }
 
     pub fn set_material_deactivated(
@@ -411,29 +380,11 @@ impl MaterialRegistry {
         material_id: BytesN<32>,
         deactivated: bool,
     ) -> Result<(), RegistryError> {
-        let mut record = get_material_record(&env, &material_id)?;
-        require_creator_or_upgrade_admin(&env, &record.creator, &actor)?;
-        let next_status = if deactivated {
-            MaterialStatus::Archived
-        } else if record.paused {
-            MaterialStatus::Paused
-        } else {
-            MaterialStatus::Active
-        };
-        if record.status == next_status {
-            return Ok(());
-        }
-        record.status = next_status;
-        record.updated_ledger = env.ledger().sequence();
-        put_material_sale(&env, &material_id, &sale_state_from_record(&record));
-        MaterialStatusChangedEvent {
-            material_id: material_id.clone(),
-            creator: record.creator.clone(),
-            paused: record.paused,
-            status: next_status,
-        }
-        .publish(&env);
-        Ok(())
+        transition(&env, &actor, &material_id, |current| match (deactivated, current) {
+            (true, _) => MaterialStatus::Archived,
+            (false, MaterialStatus::Archived) => MaterialStatus::Active,
+            (false, other) => other,
+        })
     }
 
     pub fn delist(
@@ -442,31 +393,13 @@ impl MaterialRegistry {
         material_id: BytesN<32>,
         reason_code: u32,
     ) -> Result<(), RegistryError> {
-        let record = get_material_record(&env, &material_id)?;
-        require_creator_or_upgrade_admin(&env, &record.creator, &actor)?;
-
-        let mut updated_record = record.clone();
-        updated_record.status = MaterialStatus::Archived;
-        updated_record.paused = true;
-        updated_record.updated_ledger = env.ledger().sequence();
-
-        put_material_sale(&env, &material_id, &sale_state_from_record(&updated_record));
-
+        transition(&env, &actor, &material_id, |_| MaterialStatus::Archived)?;
         MaterialDelistedEvent {
-            material_id: material_id.clone(),
-            actor: actor.clone(),
+            material_id,
+            actor,
             reason_code,
         }
         .publish(&env);
-
-        MaterialStatusChangedEvent {
-            material_id,
-            creator: record.creator,
-            paused: true,
-            status: MaterialStatus::Archived,
-        }
-        .publish(&env);
-
         Ok(())
     }
 
@@ -790,6 +723,68 @@ fn has_material(env: &Env, material_id: &BytesN<32>) -> bool {
 /// `material_id` is attached from the lookup key rather than being stored.
 /// Extends both parts' TTL on every successful read — the primary organic
 /// renewal path for materials that are still being actively browsed/bought.
+fn paused_status(paused: bool) -> MaterialStatus {
+    if paused {
+        MaterialStatus::Paused
+    } else {
+        MaterialStatus::Active
+    }
+}
+
+/// The single path for material status changes. `paused` is derived from the
+/// status: it is `false` only while `Active`, so sales stay blocked while a
+/// material is `Paused` or `Archived`.
+///
+/// | Entry point                            | Next status                              |
+/// |----------------------------------------|------------------------------------------|
+/// | `set_material_status(s)`               | `s`                                      |
+/// | `set_material_paused(true / false)`    | `Paused` / `Active`                      |
+/// | `set_material_active(true / false)`    | `Active` / `Paused`                      |
+/// | `toggle_material_paused`               | `Paused` from `Active`, else `Active`    |
+/// | `set_material_deactivated(true)`       | `Archived`                               |
+/// | `set_material_deactivated(false)`      | `Active` from `Archived`, else unchanged |
+/// | `delist`                               | `Archived` (also emits `MaterialDelistedEvent`) |
+///
+/// Un-archiving always yields `Active`. A call that leaves the status unchanged
+/// writes nothing and emits no status events.
+fn transition(
+    env: &Env,
+    actor: &Address,
+    material_id: &BytesN<32>,
+    next: impl FnOnce(MaterialStatus) -> MaterialStatus,
+) -> Result<(), RegistryError> {
+    let mut record = get_material_record(env, material_id)?;
+    require_creator_or_upgrade_admin(env, &record.creator, actor)?;
+
+    let status = next(record.status);
+    let paused = status != MaterialStatus::Active;
+    if record.status == status && record.paused == paused {
+        return Ok(());
+    }
+
+    record.status = status;
+    record.paused = paused;
+    record.updated_ledger = env.ledger().sequence();
+    put_material_sale(env, material_id, &sale_state_from_record(&record));
+
+    MaterialStatusUpdatedEvent {
+        material_id: material_id.clone(),
+        creator: record.creator.clone(),
+        status,
+    }
+    .publish(env);
+
+    MaterialStatusChangedEvent {
+        material_id: material_id.clone(),
+        creator: record.creator,
+        paused,
+        status,
+    }
+    .publish(env);
+
+    Ok(())
+}
+
 fn get_material_record(
     env: &Env,
     material_id: &BytesN<32>,

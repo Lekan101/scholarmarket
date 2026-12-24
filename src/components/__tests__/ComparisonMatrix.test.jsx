@@ -1,13 +1,18 @@
 import React from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, within, act, renderHook } from "@testing-library/react";
+import { render, screen, within, act, renderHook, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { comparisonMaterials } from "../../../test/fixtures/index.js";
 
 const toastShow = vi.hoisted(() => vi.fn());
+const addToCart = vi.hoisted(() => vi.fn());
 
 vi.mock("@/hooks/useToast", () => ({
   useToast: () => ({ show: toastShow }),
+}));
+
+vi.mock("@/hooks/useCart", () => ({
+  useCart: () => ({ addToCart }),
 }));
 
 vi.mock("framer-motion", () => {
@@ -73,6 +78,9 @@ async function addAll(user, items) {
 describe("useComparison and ComparisonProvider", () => {
   beforeEach(() => {
     toastShow.mockClear();
+    addToCart.mockClear();
+    window.localStorage.clear();
+    window.history.replaceState({}, "", "/");
   });
 
   it("throws when used outside a ComparisonProvider", () => {
@@ -106,13 +114,14 @@ describe("useComparison and ComparisonProvider", () => {
     expect(toastShow).toHaveBeenLastCalledWith(expect.objectContaining({ title: "Already Added" }));
   });
 
-  it("enforces the maximum of 3 items", () => {
+  it("enforces the maximum of 4 items", () => {
     const { result } = renderHook(() => useComparison(), { wrapper });
     act(() => result.current.addToComparison(calculus));
     act(() => result.current.addToComparison(physics));
     act(() => result.current.addToComparison(essay));
     act(() => result.current.addToComparison(chemistry));
-    expect(result.current.comparedItems).toEqual([calculus, physics, essay]);
+    act(() => result.current.addToComparison({ _id: "cmp_5", title: "Biology" }));
+    expect(result.current.comparedItems).toEqual([calculus, physics, essay, chemistry]);
     expect(toastShow).toHaveBeenLastCalledWith(
       expect.objectContaining({ title: "Comparison Limit Reached", type: "error" })
     );
@@ -161,6 +170,26 @@ describe("useComparison and ComparisonProvider", () => {
     act(() => result.current.closeComparisonModal());
     expect(result.current.isModalOpen).toBe(false);
   });
+
+  it("persists selected materials and restores them on the next visit", () => {
+    const first = renderHook(() => useComparison(), { wrapper });
+    act(() => first.result.current.addToComparison(calculus));
+    first.unmount();
+
+    const second = renderHook(() => useComparison(), { wrapper });
+    expect(second.result.current.comparedItems).toEqual([calculus]);
+  });
+
+  it("restores shared materials from the encoded query parameter", () => {
+    window.history.replaceState(
+      {},
+      "",
+      `/?items=${encodeURIComponent(JSON.stringify([calculus, physics]))}`
+    );
+    const { result } = renderHook(() => useComparison(), { wrapper });
+    expect(result.current.comparedItems).toEqual([calculus, physics]);
+    expect(result.current.isModalOpen).toBe(true);
+  });
 });
 
 describe("ComparisonMatrix", () => {
@@ -181,7 +210,7 @@ describe("ComparisonMatrix", () => {
     const user = userEvent.setup();
     renderMatrix();
     await addAll(user, [calculus, physics]);
-    expect(screen.getByText(/2 \/ 3 selected/)).toBeInTheDocument();
+    expect(screen.getByText(/2 \/ 4 selected/)).toBeInTheDocument();
     expect(screen.getByText("Calculus Notes")).toBeInTheDocument();
     expect(screen.getByText("Physics Slides")).toBeInTheDocument();
   });
@@ -195,13 +224,13 @@ describe("ComparisonMatrix", () => {
     expect(screen.getByTestId("count")).toHaveTextContent("1");
   });
 
-  it("stops at 3 items in the UI", async () => {
+  it("allows all 4 items in the UI", async () => {
     const user = userEvent.setup();
     renderMatrix();
     await addAll(user, comparisonMaterials);
-    expect(screen.getByTestId("count")).toHaveTextContent("3");
-    expect(screen.getByText(/3 \/ 3 selected/)).toBeInTheDocument();
-    expect(screen.queryByText("Chemistry Sheet")).not.toBeInTheDocument();
+    expect(screen.getByTestId("count")).toHaveTextContent("4");
+    expect(screen.getByText(/4 \/ 4 selected/)).toBeInTheDocument();
+    expect(screen.getByText("Chemistry Sheet")).toBeInTheDocument();
   });
 
   it("hides the drawer when the last item is cleared", async () => {
@@ -219,7 +248,7 @@ describe("ComparisonMatrix", () => {
     await user.click(screen.getByRole("button", { name: /Compare now/i }));
 
     const table = screen.getByRole("table");
-    ["Details", "Price", "Rating", "Subject", "File Format", "Licensing Terms"].forEach((label) => {
+    ["Details", "Author", "Pages / Duration", "Price", "Rating", "Format", "Topics Covered", "License Type", "Purchase"].forEach((label) => {
       expect(within(table).getByText(label)).toBeInTheDocument();
     });
     ["Calculus Notes", "Physics Slides", "Essay Guide"].forEach((title) => {
@@ -237,21 +266,19 @@ describe("ComparisonMatrix", () => {
     expect(price[2]).toHaveTextContent(/^5 XLM$/);
 
     const rating = cellsFor("Rating");
-    expect(rating[0]).toHaveTextContent("4.5");
-    expect(rating[0]).toHaveTextContent("12 recommendation likes");
-    expect(rating[1]).toHaveTextContent("3.2");
-    expect(rating[1]).toHaveTextContent("3 recommendation likes");
+    expect(rating[0]).toHaveTextContent("4.5 / 5");
+    expect(rating[1]).toHaveTextContent("3.2 / 5");
 
-    const subject = cellsFor("Subject");
+    const subject = cellsFor("Topics Covered");
     expect(subject[0]).toHaveTextContent("Mathematics");
     expect(subject[1]).toHaveTextContent("Physics");
 
-    const format = cellsFor("File Format");
-    expect(format[0]).toHaveTextContent("PDF Document");
-    expect(format[1]).toHaveTextContent("PPTX Document");
-    expect(format[2]).toHaveTextContent("DOCX Document");
+    const format = cellsFor("Format");
+    expect(format[0]).toHaveTextContent("PDF");
+    expect(format[1]).toHaveTextContent("PPTX");
+    expect(format[2]).toHaveTextContent("DOCX");
 
-    expect(cellsFor("Licensing Terms")[0]).toHaveTextContent("Classroom use allowed.");
+    expect(cellsFor("License Type")[0]).toHaveTextContent("Classroom use allowed.");
   });
 
   it("falls back to defaults for missing attributes", async () => {
@@ -260,21 +287,21 @@ describe("ComparisonMatrix", () => {
     await addAll(user, [essay]);
     await user.click(screen.getByRole("button", { name: /Compare now/i }));
     const table = screen.getByRole("table");
-    expect(within(table).getByText("by Anonymous")).toBeInTheDocument();
-    expect(within(table).getByText("Academics")).toBeInTheDocument();
-    expect(within(table).getByText("4.8")).toBeInTheDocument();
-    expect(within(table).getByText(/Personal study access only/)).toBeInTheDocument();
+    const cellsFor = (label) =>
+      within(within(table).getByText(label).closest("tr")).getAllByRole("cell").slice(1);
+    expect(cellsFor("Author")[0]).toHaveTextContent("Anonymous");
+    expect(cellsFor("Topics Covered")[0]).toHaveTextContent("Not specified");
+    expect(cellsFor("Rating")[0]).toHaveTextContent("Not rated");
+    expect(cellsFor("License Type")[0]).toHaveTextContent("Not specified");
   });
 
-  it("fills unused columns with placeholders when fewer than 3 items", async () => {
+  it("fills unused columns with placeholders when fewer than 4 items", async () => {
     const user = userEvent.setup();
     renderMatrix();
     await addAll(user, [calculus]);
     await user.click(screen.getByRole("button", { name: /Compare now/i }));
     const table = screen.getByRole("table");
-    expect(within(table).getAllByText("Select a material to add")).toHaveLength(2);
-    // 5 attribute rows x 2 empty columns
-    expect(within(table).getAllByText("—")).toHaveLength(10);
+    expect(within(table).getAllByText("Add a material from the marketplace")).toHaveLength(3);
   });
 
   it("removes an item from inside the matrix", async () => {
@@ -288,6 +315,34 @@ describe("ComparisonMatrix", () => {
     expect(within(table).getByRole("heading", { name: "Physics Slides" })).toBeInTheDocument();
   });
 
+  it("copies a share link containing the selected comparison data", async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+
+    renderMatrix();
+    await addAll(user, [calculus, physics]);
+    await user.click(screen.getByRole("button", { name: /Compare now/i }));
+    await user.click(screen.getByRole("button", { name: "Copy share link" }));
+
+    await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
+    const url = new URL(writeText.mock.calls[0][0]);
+    expect(url.pathname).toBe("/compare");
+    expect(JSON.parse(url.searchParams.get("items"))).toHaveLength(2);
+  });
+
+  it("adds a material to the cart directly from its comparison column", async () => {
+    const user = userEvent.setup();
+    renderMatrix();
+    await addAll(user, [calculus]);
+    await user.click(screen.getByRole("button", { name: /Compare now/i }));
+    await user.click(screen.getByRole("button", { name: "Add to cart" }));
+    expect(addToCart).toHaveBeenCalledWith(calculus);
+  });
+
   it("closes the matrix and returns to the drawer", async () => {
     const user = userEvent.setup();
     renderMatrix();
@@ -296,6 +351,6 @@ describe("ComparisonMatrix", () => {
     expect(screen.queryByText(/selected/)).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Close Comparison" }));
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
-    expect(screen.getByText(/1 \/ 3 selected/)).toBeInTheDocument();
+    expect(screen.getByText(/1 \/ 4 selected/)).toBeInTheDocument();
   });
 });

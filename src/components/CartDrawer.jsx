@@ -1,11 +1,13 @@
 'use client';
 
+import BottomSheet from '@/components/ui/BottomSheet';
 import { useState, useCallback } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { FaTimes, FaShoppingCart, FaTrash, FaMailBulk } from 'react-icons/fa';
 import Image from 'next/image';
 import { useCart } from '@/hooks/useCart';
 import { useWallet } from '@/hooks/useWallet';
+import useFocusTrap from '@/hooks/useFocusTrap';
 import CheckoutInvoice from '@/components/CheckoutInvoice';
 
 export default function CartDrawer() {
@@ -19,6 +21,7 @@ export default function CartDrawer() {
   } = useCart();
 
   const { isConnected, connect } = useWallet();
+  const drawerRef = useFocusTrap(isCartOpen, () => setIsCartOpen(false));
   const [email, setEmail] = useState('');
   const [isCheckingOut, setIsCheckingOut] = useState(false);
   const [promoCode, setPromoCode] = useState(null);
@@ -38,8 +41,7 @@ export default function CartDrawer() {
     }
     
     setIsCheckingOut(true);
-    await checkout(email);
-    setIsCheckingOut(false);
+    try { await checkout(email); } finally { setIsCheckingOut(false); }
   };
 
   return (
@@ -57,6 +59,12 @@ export default function CartDrawer() {
 
           {/* Slide-out Drawer Panel */}
           <motion.div
+            ref={drawerRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cart-drawer-title"
+            aria-describedby="cart-drawer-description"
+            tabIndex={-1}
             initial={{ x: '100%' }}
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
@@ -75,10 +83,10 @@ export default function CartDrawer() {
                   )}
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-slate-800 dark:text-slate-100">
+                  <h3 id="cart-drawer-title" className="text-base font-bold text-slate-800 dark:text-slate-100">
                     Your Learning Drawer
                   </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p id="cart-drawer-description" className="text-xs text-slate-600 dark:text-slate-300">
                     Compile selections for a single transaction
                   </p>
                 </div>
@@ -201,7 +209,7 @@ export default function CartDrawer() {
                 {/* Checkout/Wallet Action Button */}
                 <button
                   onClick={handleCheckoutClick}
-                  disabled={isCheckingOut || !email || !email.includes('@')}
+                  disabled={isCheckingOut || (isConnected && (!email || !email.includes('@')))}
                   className="w-full bg-blue-600 hover:bg-blue-700 active:scale-[0.98] disabled:opacity-50 text-white font-bold text-xs py-3 rounded-xl shadow-lg shadow-blue-500/25 transition-all flex items-center justify-center gap-2"
                 >
                   {isCheckingOut ? (
@@ -226,9 +234,6 @@ export default function CartDrawer() {
                 )}
               </div>
             )}
-          </motion.div>
-        </>
-      )}
-    </AnimatePresence>
+    </BottomSheet>
   );
 }

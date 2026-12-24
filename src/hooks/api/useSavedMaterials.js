@@ -27,11 +27,6 @@ function getLocalSavedIds(address) {
   }
 }
 
-function setLocalSavedIds(address, ids) {
-  if (!address || typeof window === "undefined") return;
-  window.localStorage.setItem(getStorageKey(address), JSON.stringify(ids));
-}
-
 /**
  * Manages the user's saved (bookmarked) materials list.
  *
@@ -95,7 +90,7 @@ export function useSavedMaterials() {
   );
 
   const toggleMutation = useMutation({
-    mutationFn: async (material) => {
+    mutationFn: async ({ material, savedBefore }) => {
       if (!address) {
         throw new Error("Connect your wallet to save materials.");
       }
@@ -105,34 +100,26 @@ export function useSavedMaterials() {
         throw new Error("Unable to identify this material.");
       }
 
-      const isAlreadySaved = savedIds.has(id);
+      const isAlreadySaved = savedBefore;
 
-      if (isAlreadySaved) {
-        // Unsave - try backend first
-        try {
-          await savedMaterialService.unsaveMaterial(id);
-        } catch {
-          // Fallback to localStorage
-          const current = getLocalSavedIds(address);
-          setLocalSavedIds(address, current.filter((savedId) => savedId !== id));
-        }
-        return { id, saved: false };
-      } else {
-        // Save - try backend first
-        try {
-          await savedMaterialService.saveMaterial(id);
-        } catch {
-          // Fallback to localStorage
-          const current = getLocalSavedIds(address);
-          setLocalSavedIds(address, [...current, id]);
-        }
-        return { id, saved: true };
-      }
+      if (isAlreadySaved) await savedMaterialService.unsaveMaterial(id);
+      else await savedMaterialService.saveMaterial(id);
+      return { id, saved: !isAlreadySaved };
     },
-    onSuccess: () => {
+    onMutate: async ({ material }) => {
+      await queryClient.cancelQueries({ queryKey: savedQueryKey });
+      const previous = queryClient.getQueryData(savedQueryKey);
+      const id = getMaterialId(material);
+      queryClient.setQueryData(savedQueryKey, (items = []) => items.some((item) => getMaterialId(item) === id)
+        ? items.filter((item) => getMaterialId(item) !== id)
+        : [...items, { ...material, _id: id }]);
+      return { previous };
+    },
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: savedQueryKey });
     },
-    onError: (err) => {
+    onError: (err, _material, context) => {
+      queryClient.setQueryData(savedQueryKey, context?.previous || []);
       console.error("Toggle saved material failed:", err);
     },
   });
@@ -150,10 +137,10 @@ export function useSavedMaterials() {
     items: savedQuery.data || [],
     savedIds,
     isSaved,
-    toggleSaved: toggleMutation.mutate,
-    toggleSavedAsync: toggleMutation.mutateAsync,
+    toggleSaved: (material) => toggleMutation.mutate({ material, savedBefore: savedIds.has(getMaterialId(material)) }),
+    toggleSavedAsync: (material) => toggleMutation.mutateAsync({ material, savedBefore: savedIds.has(getMaterialId(material)) }),
     isToggling: toggleMutation.isPending,
-    pendingMaterialId: toggleMutation.variables ? getMaterialId(toggleMutation.variables) : null,
+    pendingMaterialId: toggleMutation.variables ? getMaterialId(toggleMutation.variables.material) : null,
     toggleError: toggleMutation.error,
   };
 }

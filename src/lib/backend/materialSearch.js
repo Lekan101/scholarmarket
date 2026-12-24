@@ -120,7 +120,7 @@ function toWords(text) {
 async function loadVocabulary(materials) {
   const vocabulary = new Map();
   const cursor = materials
-    .find({ visibility: "public", deletedAt: null })
+    .find({ status: "published", visibility: "public", deletedAt: null })
     .project({ _id: 0, title: 1, tags: 1, subject: 1, author: 1, shortSummary: 1, description: 1 })
     .sort({ createdAt: -1 })
     .limit(VOCABULARY_MAX_MATERIALS)

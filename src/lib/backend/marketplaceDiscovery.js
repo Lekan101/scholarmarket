@@ -102,6 +102,7 @@ export function buildMarketplaceDiscoveryQuery(
   { now = new Date(), searchMode = "regex" } = {}
 ) {
   const query = {
+    status: "published",
     visibility: "public",
     deletedAt: null,
     $or: [

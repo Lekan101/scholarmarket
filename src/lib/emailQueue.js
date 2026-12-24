@@ -72,6 +72,10 @@ export function createEmailQueue({
             console.error('[emailQueue] job dropped after all retries', { email: job.email, attempts: job.attempts, error: error?.message });
           }
           return dropped;
+        if (job.attempts > EMAIL_RETRY_DELAYS_MS.length) {
+          // The initial send plus one retry per configured delay has been exhausted.
+          pending.splice(pending.indexOf(job), 1);
+          return { ...job, error, dropped: true };
         }
         job.nextAttemptAt = now() + EMAIL_RETRY_DELAYS_MS[job.attempts - 1];
         return { ...job, error };

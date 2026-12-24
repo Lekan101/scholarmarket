@@ -36,7 +36,7 @@ export async function GET(request) {
         return problemResponse({
           status: 500,
           title: "Internal Server Error",
-          detail: error.message || "Server error",
+          detail: "Unable to issue authentication challenge",
           instance: request.url,
         });
       }

@@ -83,17 +83,17 @@ describe("CompareTray", () => {
     expect(openComparisonModal).toHaveBeenCalledOnce();
   });
 
-  it("explains the maximum count when three materials are selected", () => {
-    setup({ comparedItems: [...items, { _id: "mat-3", title: "Physics" }] });
+  it("explains the maximum count when four materials are selected", () => {
+    setup({ comparedItems: [...items, { _id: "mat-3", title: "Physics" }, { _id: "mat-4", title: "Biology" }] });
     render(<CompareTray />);
-    expect(screen.getByText(/maximum of 3 reached/i)).toBeInTheDocument();
-    expect(screen.getByText(/3 \/ 3 selected/i)).toBeInTheDocument();
+    expect(screen.getByText(/maximum of 4 reached/i)).toBeInTheDocument();
+    expect(screen.getByText(/4 \/ 4 selected/i)).toBeInTheDocument();
   });
 
   it("does not show the limit warning below the maximum", () => {
     render(<CompareTray />);
-    expect(screen.getByText(/2 \/ 3 selected/i)).toBeInTheDocument();
-    expect(screen.queryByText(/maximum of 3 reached/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/2 \/ 4 selected/i)).toBeInTheDocument();
+    expect(screen.queryByText(/maximum of 4 reached/i)).not.toBeInTheDocument();
   });
 
   it("hides while the comparison modal is open", () => {
@@ -104,7 +104,7 @@ describe("CompareTray", () => {
 
   it("collapses to a pill on mobile and expands on tap", () => {
     render(<CompareTray />);
-    const pill = screen.getByRole("button", { name: /expand comparison tray, 2 of 3 selected/i });
+    const pill = screen.getByRole("button", { name: /expand comparison tray, 2 of 4 selected/i });
     expect(pill).toHaveAttribute("aria-expanded", "false");
 
     fireEvent.click(pill);

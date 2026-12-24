@@ -7,9 +7,12 @@ import { FaDownload, FaExternalLinkAlt, FaShoppingBag, FaSpinner, FaCheckCircle 
 import { MdOutlineSchool } from "react-icons/md";
 import { getExplorerTxUrl } from "@/lib/config/chain";
 import Image from "next/image";
+import Link from "next/link";
 import EmptyState from "@/components/common/EmptyState";
 import { usePurchasedMaterials } from "@/hooks/api/usePurchases";
 import { QueryStateProvider } from "@/components/common/QueryStateProvider";
+import { saveOfflineMaterial } from "@/lib/offline/library";
+import { useWallet } from "@/hooks/useWallet";
 
 function formatDate(dateStr) {
   if (!dateStr) return "—";
@@ -58,7 +61,10 @@ function SkeletonCard() {
 
 // ─── Material card ────────────────────────────────────────────────────────────
 function PurchasedMaterialCard({ item }) {
+  const { address } = useWallet();
   const [downloading, setDownloading] = useState(false);
+  const [savingOffline, setSavingOffline] = useState(false);
+  const [offlineSaved, setOfflineSaved] = useState(false);
   const [downloadError, setDownloadError] = useState(null);
   const [progress, setProgress] = useState(null);
 
@@ -72,8 +78,8 @@ function PurchasedMaterialCard({ item }) {
         const body = await res.json().catch(() => ({}));
         throw new Error(body.error || "Download failed");
       }
-      const { downloadUrl, title: originalTitle } = await res.json();
-      const title = originalTitle || "material";
+      const { downloadUrl, fileName, title: originalTitle } = await res.json();
+      const title = fileName || originalTitle || item.material?.title || "material";
 
       const response = await fetch(downloadUrl);
       if (!response.ok) {
@@ -147,6 +153,37 @@ function PurchasedMaterialCard({ item }) {
     }
   }, [item.materialId]);
 
+  const handleSaveOffline = useCallback(async () => {
+    setSavingOffline(true);
+    setDownloadError(null);
+    try {
+      const accessResponse = await fetch(`/api/materials/download/${item.materialId}`);
+      if (!accessResponse.ok) {
+        const body = await accessResponse.json().catch(() => ({}));
+        throw new Error(body.error || "Unable to verify access to this material");
+      }
+
+      const { downloadUrl, fileName, contentType } = await accessResponse.json();
+      const fileResponse = await fetch(downloadUrl);
+      if (!fileResponse.ok) throw new Error("Unable to download this material for offline use");
+
+      const blob = await fileResponse.blob();
+      await saveOfflineMaterial({
+        id: item.materialId,
+        ownerId: address,
+        title: item.material?.title || fileName,
+        fileName: fileName || item.material?.title,
+        contentType: contentType || fileResponse.headers.get("Content-Type"),
+        blob,
+      });
+      setOfflineSaved(true);
+    } catch (error) {
+      setDownloadError(error.message);
+    } finally {
+      setSavingOffline(false);
+    }
+  }, [address, item.material?.title, item.materialId]);
+
   const material = item.material;
   const title = material?.title || `Material #${item.materialId}`;
   const description = material?.description || "";
@@ -207,7 +244,7 @@ function PurchasedMaterialCard({ item }) {
           </div>
 
           {downloadError && (
-            <p className="text-xs text-red-500">{downloadError}</p>
+            <p role="alert" className="text-xs text-red-800">{downloadError}</p>
           )}
 
           {/* Actions */}
@@ -228,18 +265,27 @@ function PurchasedMaterialCard({ item }) {
               </div>
             </div>
           ) : (
-            <button
-              onClick={handleDownload}
-              disabled={downloading}
-              className="w-full flex items-center justify-center gap-2 py-2 px-4 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-medium rounded-lg transition-colors"
-            >
-              {downloading ? (
-                <FaSpinner className="animate-spin" size={14} />
-              ) : (
-                <FaDownload size={14} />
-              )}
-              {downloading ? "Preparing…" : "Download / View"}
-            </button>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={handleDownload}
+                disabled={downloading}
+                className="w-full flex min-h-10 items-center justify-center gap-2 rounded-lg bg-blue-700 px-3 py-2 text-sm font-semibold text-white transition-colors hover:bg-blue-800 disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-800"
+              >
+                {downloading ? <FaSpinner className="animate-spin" size={14} aria-hidden="true" /> : <FaDownload size={14} aria-hidden="true" />}
+                {downloading ? "Preparing…" : "Download"}
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveOffline}
+                disabled={savingOffline || !address}
+                aria-label={address ? `Save ${title} offline` : "Connect wallet to save offline"}
+                className="w-full flex min-h-10 items-center justify-center gap-2 rounded-lg border border-blue-800 px-3 py-2 text-sm font-semibold text-blue-900 transition-colors hover:bg-blue-50 disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-800"
+              >
+                {savingOffline ? <FaSpinner className="animate-spin" size={14} aria-hidden="true" /> : <FaDownload size={14} aria-hidden="true" />}
+                {savingOffline ? "Saving…" : offlineSaved ? "Saved offline" : address ? "Save offline" : "Connect wallet"}
+              </button>
+            </div>
           )}
         </div>
       </div>
@@ -253,87 +299,62 @@ export default function PurchasesPage() {
 
   return (
     <div className="min-h-screen bg-gray-50 text-gray-900">
-      {/* Page header */}
-      <div className="mb-8">
-        <h1 className="text-2xl font-bold text-gray-900 mb-1">My Purchases</h1>
-        <p className="text-sm text-gray-500">
-          Materials you own — access is verified by your on-chain entitlement.
-        </p>
-      </div>
-
-      {/* Content */}
-      {loading && (
-        <div className="grid sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
-          {Array.from({ length: 8 }).map((_, i) => <SkeletonCard key={i} />)}
-        </div>
-      )}
-
-      {!loading && error && (
-        <EmptyState
-          variant="error"
-          title="Failed to load purchases"
-          description={error}
-          primaryAction={{
-            label: "Try again",
-            onClick: () => window.location.reload(),
-          }}
-          secondaryAction={{
-            label: "Browse Marketplace",
-            href: "/marketplace",
-            icon: <FaShoppingBag size={14} />,
-          }}
-        />
-      )}
-
-      {!loading && !error && items.length === 0 && (
-        <EmptyState
-          icon={<MdOutlineSchool className="text-blue-500 text-3xl" />}
-          title="No purchases yet"
-          description="Head over to the marketplace to discover and purchase educational materials."
-          primaryAction={{
-            label: "Browse Marketplace",
-            href: "/marketplace",
-            icon: <FaShoppingBag size={14} />,
-          }}
-        />
-      )}
-
-      {!loading && !error && items.length > 0 && (
-        <>
-          <p className="text-xs text-gray-400 mb-4">
-            {items.length} {items.length === 1 ? "item" : "items"} purchased
+      <header className="mb-8 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="mb-1 text-2xl font-bold text-gray-950">My Purchases</h1>
+          <p className="text-sm text-gray-700">
+            Materials you own — access is verified by your on-chain entitlement.
           </p>
+        </div>
+        <Link
+          href="/dashboard/offline"
+          className="inline-flex min-h-10 items-center justify-center rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-900 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-800"
+        >
+          My Offline Library
+        </Link>
+      </header>
+
       <QueryStateProvider
         query={purchasesQuery}
         loadingComponent={
-          <div className="grid sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
-            {Array.from({ length: 8 }).map((_, i) => <SkeletonCard key={i} />)}
+          <div className="grid gap-6 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4" role="status" aria-label="Loading purchases">
+            {Array.from({ length: 8 }, (_, index) => <SkeletonCard key={index} />)}
           </div>
         }
         errorComponent={
-          <div className="flex flex-col items-center justify-center py-24 text-center">
-            <p className="text-red-500 text-sm mb-4">
+          <div className="flex flex-col items-center justify-center py-24 text-center" role="alert">
+            <p className="mb-4 text-sm text-red-900">
               {purchasesQuery.error?.message || "Failed to load purchases"}
             </p>
             <button
+              type="button"
               onClick={() => purchasesQuery.refetch()}
-              className="text-sm text-blue-600 underline"
+              className="min-h-10 text-sm font-semibold text-blue-900 underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-800"
             >
               Try again
             </button>
           </div>
         }
-        emptyComponent={<EmptyState />}
+        emptyComponent={
+          <EmptyState
+            icon={<MdOutlineSchool className="text-blue-700 text-3xl" aria-hidden="true" />}
+            title="No purchases yet"
+            description="Visit the marketplace to discover and purchase learning materials."
+            primaryAction={{ label: "Browse marketplace", href: "/marketplace", icon: <FaShoppingBag size={14} /> }}
+          />
+        }
         renderData={(items) => (
           <>
-            <p className="text-xs text-gray-400 mb-4">
+            <p className="mb-4 text-xs text-gray-700" role="status">
               {items.length} {items.length === 1 ? "item" : "items"} purchased
             </p>
-            <div className="grid sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
+            <ul className="grid gap-6 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
               {items.map((item) => (
-                <PurchasedMaterialCard key={item.purchaseId} item={item} />
+                <li key={item.purchaseId}>
+                  <PurchasedMaterialCard item={item} />
+                </li>
               ))}
-            </div>
+            </ul>
           </>
         )}
       />

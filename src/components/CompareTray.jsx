@@ -73,7 +73,7 @@ export default function CompareTray() {
                   </div>
                   <div>
                     <h4 className="text-sm font-bold text-slate-800 dark:text-slate-100">
-                      Contrast Educational Materials
+                      Compare Learning Materials
                     </h4>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
                       Compare price, format, and details ({count} / {MAX_COMPARE} selected)

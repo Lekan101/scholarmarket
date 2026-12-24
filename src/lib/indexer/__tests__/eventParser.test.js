@@ -184,3 +184,21 @@ describe("parseContractEvent", () => {
     expect(parseContractEvent(undefined)).toBeNull();
   });
 });
+
+
+describe("license and legacy event topics (#84)", () => {
+  it("maps the deployed seat-assigned event to a license grant", () => {
+    const material = Buffer.alloc(32, 5);
+    const assignee = Keypair.random().publicKey();
+    const raw = { id: "seat-event", topic: [symbolTopic("seat"), symbolTopic("assigned"), bytesTopic(material), addressTopic(Keypair.random().publicKey()), addressTopic(assignee)], value: vecValue([nativeToScVal(3n, { type: "u64" }), nativeToScVal(2, { type: "u32" })]) };
+    expect(parseContractEvent(raw)).toMatchObject({ type: "license.granted", materialId: material.toString("hex"), buyerAddress: assignee, purchaseId: "3" });
+  });
+  it("accepts the LicenseGranted compatibility topic", () => {
+    const buyer = Keypair.random().publicKey();
+    const raw = { id: "legacy-license", topic: [symbolTopic("LicenseGranted"), bytesTopic(Buffer.alloc(32, 3)), addressTopic(buyer)], value: vecValue([nativeToScVal(7n, { type: "u64" })]) };
+    expect(parseContractEvent(raw)).toMatchObject({ type: "license.granted", buyerAddress: buyer, purchaseId: "7" });
+  });
+  it("ignores events from unsuccessful contract calls", () => {
+    expect(parseContractEvent({ inSuccessfulContractCall: false })).toBeNull();
+  });
+});

@@ -3,8 +3,10 @@
 import { motion, AnimatePresence } from "framer-motion";
 import { FaTimes } from "react-icons/fa";
 import Image from "next/image";
+import useFocusTrap from "@/hooks/useFocusTrap";
 
 export default function ConnectWalletModal({ isOpen, onClose }) {
+	const modalRef = useFocusTrap(isOpen, onClose);
 	const wallets = [
 		{
 			name: "MetaMask",
@@ -42,20 +44,30 @@ export default function ConnectWalletModal({ isOpen, onClose }) {
 						exit={{ opacity: 0, scale: 0.9, y: 50 }}
 						className="fixed inset-0 flex items-center justify-center z-50"
 					>
-						<div className="bg-white rounded-2xl shadow-lg w-[90%] max-w-sm p-6 relative">
+						<div
+							ref={modalRef}
+							role="dialog"
+							aria-modal="true"
+							aria-labelledby="connect-wallet-title"
+							aria-describedby="connect-wallet-description"
+							tabIndex={-1}
+							className="bg-white rounded-2xl shadow-lg w-[90%] max-w-sm p-6 relative"
+						>
 							{/* Close Button */}
 							<button
+								type="button"
 								onClick={onClose}
 								className="absolute top-4 right-4 text-gray-400 hover:text-gray-600"
+								aria-label="Close connect wallet dialog"
 							>
 								<FaTimes />
 							</button>
 
 							{/* Header */}
-							<h2 className="text-lg font-bold text-gray-900 mb-1 text-center">
+							<h2 id="connect-wallet-title" className="text-lg font-bold text-gray-900 mb-1 text-center">
 								Connect Wallet
 							</h2>
-							<p className="text-sm text-gray-500 mb-6 text-center">
+							<p id="connect-wallet-description" className="text-sm text-gray-700 mb-6 text-center">
 								Get started by connecting your preferred wallet below.
 							</p>
 
@@ -84,8 +96,8 @@ export default function ConnectWalletModal({ isOpen, onClose }) {
 
 							{/* No Wallet Option */}
 							<div className="flex items-center gap-2 mt-5 text-xs text-gray-500 justify-center">
-								<input type="checkbox" />
-								<label>I don’t have a wallet</label>
+								<input id="no-wallet" type="checkbox" />
+								<label htmlFor="no-wallet">I don’t have a wallet</label>
 							</div>
 						</div>
 					</motion.div>

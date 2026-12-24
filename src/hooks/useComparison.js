@@ -2,7 +2,7 @@
 
 /**
  * Provides access to the material comparison context, allowing users to add,
- * remove, and compare up to three materials side-by-side.
+ * remove, and compare up to four materials side-by-side.
  *
  * Must be used within a `<ComparisonProvider>`.
  *

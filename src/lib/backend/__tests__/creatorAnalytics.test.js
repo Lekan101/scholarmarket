@@ -147,10 +147,11 @@ describe("pipeline builders", () => {
     ]);
   });
 
-  it("buildChartPipeline buckets completed purchases by day within the window", () => {
-    const sevenDaysAgo = new Date("2026-11-15T00:00:00Z");
-    expect(buildChartPipeline(COMPLETED_MATCH, sevenDaysAgo)).toEqual([
-      { $match: { ...COMPLETED_MATCH, purchasedAt: { $gte: sevenDaysAgo } } },
+  it("buildChartPipeline buckets completed purchases by day within the requested range", () => {
+    const from = new Date("2026-11-15T00:00:00Z");
+    const to = new Date("2026-11-21T23:59:59.999Z");
+    expect(buildChartPipeline(COMPLETED_MATCH, from, to)).toEqual([
+      { $match: { ...COMPLETED_MATCH, purchasedAt: { $gte: from, $lte: to } } },
       {
         $group: {
           _id: { $dateToString: { format: "%Y-%m-%d", date: "$purchasedAt" } },
@@ -290,18 +291,17 @@ describe("response shapers", () => {
     expect(buildTopMaterials(many, agg, new Map())).toHaveLength(5);
   });
 
-  it("buildChartData maps purchase buckets, uploads and saves into a 7-day window", () => {
-    const sevenDaysAgo = startOfSevenDayWindow(new Date("2026-11-21T12:00:00"));
-    const firstDayKey = new Date(sevenDaysAgo).toISOString().slice(0, 10);
-    const chartAgg = [{ _id: firstDayKey, revenue: 5, orders: 1 }];
-    const creatorMaterials = [{ createdAt: new Date(sevenDaysAgo) }];
-    const savedDocs = [{ savedAt: new Date(sevenDaysAgo), materialId: "x" }];
+  it("buildChartData fills daily buckets for the requested range", () => {
+    const from = new Date("2026-11-15T00:00:00Z");
+    const to = new Date("2026-11-17T23:59:59.999Z");
+    const chartAgg = [{ _id: "2026-11-15", revenue: 5, orders: 1 }];
+    const creatorMaterials = [{ createdAt: new Date("2026-11-15T12:00:00Z") }];
+    const savedDocs = [{ savedAt: new Date("2026-11-15T16:00:00Z"), materialId: "x" }];
 
-    const chart = buildChartData({ chartAgg, creatorMaterials, savedDocs, sevenDaysAgo });
-    expect(chart).toHaveLength(7);
-    expect(chart[0]).toMatchObject({ revenue: 5, orders: 1, uploads: 1, interest: 1 });
-    expect(chart[1]).toMatchObject({ revenue: 0, orders: 0, uploads: 0, interest: 0 });
-    expect(chart.every((c) => DAY_LABELS.includes(c.day))).toBe(true);
+    const chart = buildChartData({ chartAgg, creatorMaterials, savedDocs, from, to });
+    expect(chart).toHaveLength(3);
+    expect(chart[0]).toMatchObject({ day: "2026-11-15", revenue: 5, orders: 1, uploads: 1, interest: 1 });
+    expect(chart[1]).toMatchObject({ day: "2026-11-16", revenue: 0, orders: 0, uploads: 0, interest: 0 });
   });
 
   it("buildRecentOrders maps docs using the title map and a composite id fallback", () => {
@@ -330,7 +330,7 @@ describe("response shapers", () => {
     expect(result[1].material).toBe("Unknown material");
   });
 
-  it("buildEmptyAnalytics returns zeroed analytics with a 7-day chart and the range", () => {
+  it("buildEmptyAnalytics returns zeroed analytics with the requested chart range", () => {
     const from = new Date("2026-11-01T00:00:00Z");
     const to = new Date("2026-11-30T00:00:00Z");
     const result = buildEmptyAnalytics(from, to);
@@ -352,7 +352,7 @@ describe("response shapers", () => {
       recentOrders: [],
       withdrawals: [],
     });
-    expect(result.chartData).toHaveLength(7);
+    expect(result.chartData).toHaveLength(30);
     expect(result.dateRange).toEqual({ from: from.toISOString(), to: to.toISOString() });
   });
 });

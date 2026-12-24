@@ -1,6 +1,6 @@
 import { getDb } from "../src/lib/mongodb.js";
 import { createJsonRpcEventSource, runIndexerBatch } from "../src/lib/indexer/stellarIndexer.js";
-import { runRecovery } from "../src/lib/indexer/recovery.js";
+import { runStellarIndexer } from "../src/services/stellarIndexer.js";
 import { acquireLeaderLock } from "../src/lib/cache/redis.js";
 
 const rpcUrl = process.env.NEXT_PUBLIC_STELLAR_RPC_URL;
@@ -11,7 +11,8 @@ const contractIds = [
 const contractId =
   contractIds.length > 0 ? contractIds : process.env.NEXT_PUBLIC_SOROBAN_CONTRACT_ID;
 
-const runMode = process.argv[2] || 'index';
+const runMode = process.argv[2] || 'watch';
+const controller = new AbortController();
 
 if (!rpcUrl) {
   throw new Error("NEXT_PUBLIC_STELLAR_RPC_URL is required to run the Stellar indexer");
@@ -28,15 +29,7 @@ const handleShutdown = async (signal) => {
 
   console.log(`[Indexer] Received ${signal}, gracefully shutting down...`);
 
-  if (lockHandle) {
-    try {
-      await lockHandle.releaseLock();
-    } catch (err) {
-      console.warn(`[Indexer] Failed to release lock during shutdown: ${err.message}`);
-    }
-  }
-
-  process.exit(0);
+  controller.abort();
 };
 
 process.on('SIGINT', () => handleShutdown('SIGINT'));
@@ -51,6 +44,7 @@ try {
     }
 
     const limit = Number(process.env.RECOVERY_LOOKBACK_LEDGERS || 200);
+    const { runRecovery } = await import("../src/lib/indexer/recovery.js");
     const result = await runRecovery({ db, accountId, limit });
 
     console.log(JSON.stringify({ event: "stellar_recovery_complete", ...result }));
@@ -59,6 +53,7 @@ try {
     lockHandle = await acquireLeaderLock('stellar-indexer:lock', {
       ttlMs: 60000,
       renewalIntervalMs: 20000,
+      onLost: () => controller.abort(),
     });
 
     if (!lockHandle) {
@@ -66,10 +61,13 @@ try {
       process.exit(0);
     }
 
-    const result = await runIndexerBatch({
-      db,
-      eventSource: createJsonRpcEventSource({ rpcUrl, contractId }),
-    });
+    const eventSource = createJsonRpcEventSource({ rpcUrl, contractId });
+    const result = runMode === "once" || runMode === "index"
+      ? await runIndexerBatch({ db, eventSource })
+      : await runStellarIndexer({ db, eventSource, signal: controller.signal,
+          onBatch: (result) => console.log(JSON.stringify({ event: "stellar_indexer_batch_complete", ...result })),
+          onError: (error) => console.error("[Indexer] Poll failed:", error.message),
+        });
 
     if (lockHandle) {
       await lockHandle.releaseLock();
@@ -89,3 +87,5 @@ try {
   }
   process.exit(1);
 }
+
+process.exit(0);

@@ -14,8 +14,9 @@ export function validatePayoutSplits(splits = []) {
   if (splits.length > MAX_PAYOUT_SPLITS) errors.total = `A maximum of ${MAX_PAYOUT_SPLITS} recipients is allowed`;
 
   splits.forEach((split, index) => {
-    const address = String(split.address || "").trim();
-    const bps = Math.round(Number(split.percentage) * 100);
+    const entry = split && typeof split === "object" ? split : {};
+    const address = String(entry.address || "").trim();
+    const bps = Math.round(Number(entry.percentage) * 100);
     if (!address || !StrKey.isValidEd25519PublicKey(address)) errors[`address_${index}`] = "Enter a valid Stellar address";
     if (recipients.has(address)) errors[`address_${index}`] = "Recipient addresses must be unique";
     if (address) recipients.add(address);

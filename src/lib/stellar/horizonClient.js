@@ -1,5 +1,5 @@
 import { Horizon } from '@stellar/stellar-sdk';
-import { HORIZON_URL, isMainnet } from '../config/chain.js';
+import { HORIZON_URL, getAssetIssuer, isMainnet } from '../config/chain.js';
 import logger from '../logger.js';
 
 // Primary URL from config; fallback list ordered by preference.
@@ -135,6 +135,16 @@ export function getConfiguredEndpoints() {
 }
 
 /**
+ * Fetch a transaction by hash, including its memo, with failover support.
+ * Used by checkout verification to correlate a payment with its intent.
+ *
+ * @param {string} hash
+ */
+export async function getTransaction(hash) {
+  return withFailover((server) => server.transactions().transaction(hash).call());
+}
+
+/**
  * Fetch current network fee statistics from Horizon endpoint /fee_stats.
  * @returns {Promise<Object>} Fee statistics object
  */
@@ -204,11 +214,6 @@ export async function getDynamicBaseFee(tier = 'medium') {
   return optimalFees[tier] || optimalFees.medium;
 }
 
-const KNOWN_USDC_ISSUERS = {
-  testnet: 'GBBD47IF6LWK7P7MDEVSCWRZDPOVPOFWLYERWFBN4JSE3OUQTISLV5EX',
-  mainnet: 'GA5ZSEJYB37JDD5G3LYVYF77RD7QFGHSXPJNKXJFUMIVYQ33HE6IGM4Y',
-};
-
 /**
  * Check whether an account holds an active trustline for the specified asset.
  * Returns { hasTrustline, balance?, issuer? } on success.
@@ -219,8 +224,7 @@ const KNOWN_USDC_ISSUERS = {
  * @returns {Promise<{ hasTrustline: boolean, balance?: string, issuer?: string }>}
  */
 export async function checkBuyerTrustline(publicKey, assetCode, issuerAddress) {
-  const issuer = issuerAddress || process.env.NEXT_PUBLIC_USDC_ISSUER
-    || KNOWN_USDC_ISSUERS[isMainnet ? 'mainnet' : 'testnet'];
+  const issuer = issuerAddress || getAssetIssuer(assetCode);
 
   const account = await loadAccount(publicKey);
   const trustline = account.balances.find(
@@ -271,12 +275,9 @@ export async function buildChangeTrustXdr(publicKey, assetCode, issuerAddress, l
   // Import lazily so this module stays usable in server contexts where the SDK
   // heavy-lifters (TransactionBuilder, Operation) are only needed occasionally.
   const { TransactionBuilder, Operation, Asset } = await import('@stellar/stellar-sdk');
-  const { NETWORK_PASSPHRASE, isMainnet: mainnet } = await import('../config/chain.js');
+  const { NETWORK_PASSPHRASE } = await import('../config/chain.js');
 
-  const resolvedIssuer =
-    issuerAddress ||
-    process.env.NEXT_PUBLIC_USDC_ISSUER ||
-    KNOWN_USDC_ISSUERS[mainnet ? 'mainnet' : 'testnet'];
+  const resolvedIssuer = issuerAddress || getAssetIssuer(assetCode);
 
   const resolvedLimit = limit ?? '922337203685.4775807';
 

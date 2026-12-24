@@ -1,3 +1,4 @@
+import { logger } from "../logger.js";
 let client = null;
 
 export async function getRedisClient() {
@@ -18,7 +19,7 @@ export async function getRedisClient() {
         commandsQueueBehavior: 'block',
       });
 
-      client.on('error', (err) => console.error('Redis error', err.message));
+      client.on('error', (err) => logger.error('Redis error', err.message));
 
       // Set command timeout if supported by redis client version
       if (client.commandsQueueMaxLen !== undefined) {
@@ -32,7 +33,7 @@ export async function getRedisClient() {
         ),
       ]);
     } catch (err) {
-      console.warn('Failed to initialize Redis client:', err.message);
+      logger.warn('Failed to initialize Redis client:', err.message);
       client = null;
       return null;
     }
@@ -97,7 +98,7 @@ export async function cacheDelPattern(pattern) {
       await redis.del(keys);
     }
   } catch (err) {
-    console.warn(`[Redis] Pattern deletion failed for ${pattern}:`, err.message);
+    logger.warn(`[Redis] Pattern deletion failed for ${pattern}:`, err.message);
   }
 }
 
@@ -109,7 +110,7 @@ export async function invalidateMarketplaceCache() {
   ]);
 }
 
-export async function acquireLeaderLock(lockKey, { ttlMs = 30000, renewalIntervalMs = 10000 } = {}) {
+export async function acquireLeaderLock(lockKey, { ttlMs = 30000, renewalIntervalMs = 10000, onLost = () => {} } = {}) {
   const redis = await getRedisClient();
   if (!redis) return null;
 
@@ -125,19 +126,15 @@ export async function acquireLeaderLock(lockKey, { ttlMs = 30000, renewalInterva
       return null;
     }
 
-    console.log(`[Redis] Acquired leader lock: ${lockKey}`);
+    logger.info(`[Redis] Acquired leader lock: ${lockKey}`);
 
     const renewalTimer = setInterval(async () => {
       try {
-        const currentValue = await redis.get(lockKey);
-        if (currentValue === lockValue) {
-          await redis.pExpire(lockKey, ttlMs);
-        } else {
-          clearInterval(renewalTimer);
-          console.log(`[Redis] Lost leader lock: ${lockKey}`);
-        }
+        const renewed = await redis.eval("if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('pexpire', KEYS[1], ARGV[2]) else return 0 end", { keys: [lockKey], arguments: [lockValue, String(ttlMs)] });
+        if (!renewed) { clearInterval(renewalTimer); onLost(); }
       } catch (err) {
-        console.warn(`[Redis] Lock renewal failed: ${err.message}`);
+        clearInterval(renewalTimer);
+        onLost(err);
       }
     }, renewalIntervalMs);
 
@@ -146,18 +143,14 @@ export async function acquireLeaderLock(lockKey, { ttlMs = 30000, renewalInterva
       releaseLock: async () => {
         clearInterval(renewalTimer);
         try {
-          const currentValue = await redis.get(lockKey);
-          if (currentValue === lockValue) {
-            await redis.del(lockKey);
-            console.log(`[Redis] Released leader lock: ${lockKey}`);
-          }
+          await redis.eval("if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end", { keys: [lockKey], arguments: [lockValue] });
         } catch (err) {
-          console.warn(`[Redis] Lock release failed: ${err.message}`);
+          logger.warn(`[Redis] Lock release failed: ${err.message}`);
         }
       },
     };
   } catch (err) {
-    console.warn(`[Redis] Failed to acquire lock ${lockKey}: ${err.message}`);
+    logger.warn(`[Redis] Failed to acquire lock ${lockKey}: ${err.message}`);
     return null;
   }
 }
@@ -170,10 +163,10 @@ export async function releaseLeaderLock(lockKey, lockValue) {
     const currentValue = await redis.get(lockKey);
     if (currentValue === lockValue) {
       await redis.del(lockKey);
-      console.log(`[Redis] Released leader lock: ${lockKey}`);
+      logger.info(`[Redis] Released leader lock: ${lockKey}`);
     }
   } catch (err) {
-    console.warn(`[Redis] Failed to release lock ${lockKey}: ${err.message}`);
+    logger.warn(`[Redis] Failed to release lock ${lockKey}: ${err.message}`);
   }
 }
 

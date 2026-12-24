@@ -1,3 +1,4 @@
+import { publicMaterial } from "@/lib/materials/publicMaterial";
 export const dynamic = "force-dynamic";
 
 import { getDb } from "@/lib/mongodb";
@@ -49,7 +50,7 @@ export async function GET(request) {
         });
       } catch (err) {
         if (err.code === "INVALID_CURSOR") {
-          return NextResponse.json({ error: err.message }, { status: 400 });
+          return NextResponse.json({ error: "Invalid pagination cursor" }, { status: 400 });
         }
         throw err;
       }
@@ -84,7 +85,7 @@ export async function GET(request) {
         };
         if (!material) return { ...base, material: null };
 
-        const { storageKey, fileUrl, metadataUrl, ...safeMaterial } = material;
+        const safeMaterial = publicMaterial(material);
         return { ...base, material: safeMaterial };
       });
 

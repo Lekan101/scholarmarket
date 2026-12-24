@@ -1,3 +1,5 @@
+import { logger } from "@/lib/logger";
+import { publicMaterial } from "@/lib/materials/publicMaterial";
 import { getDb } from '@/lib/mongodb';
 import { pinata } from '@/lib/pinata';
 import { auditLog } from '@/lib/api/audit';
@@ -61,6 +63,8 @@ export async function processPendingPins({ db: injectedDb } = {}) {
       if (!item) continue;
 
       try {
+        const uploaderAddress = String(item.uploaderAddress || item.userAddress || item.otherFields?.userAddress || "").toLowerCase();
+        if (!uploaderAddress) throw new Error("Upload retry has no authenticated uploader");
         const results = {};
 
         // 1. Upload File
@@ -69,9 +73,12 @@ export async function processPendingPins({ db: injectedDb } = {}) {
           const buffer = item.fileData.buffer;
           const fileBlob = new Blob([buffer], { type: item.fileType });
           const file = new File([fileBlob], item.fileName || 'file', { type: item.fileType });
-          const uploadedFile = await pinata.upload.public.file(file);
-          results.fileUrl = await pinata.gateways.public.convert(uploadedFile.cid);
+          const uploadedFile = await pinata.upload.private.file(file);
+          results.fileUrl = null;
           results.storageKey = uploadedFile.cid;
+          await db.collection("private_files").updateOne({ _id: `${uploadedFile.cid}:${uploaderAddress}` }, {
+            $setOnInsert: { uploaderAddress, storageNetwork: "private", createdAt: new Date() },
+          }, { upsert: true });
         }
 
         // 2. Upload Thumbnail
@@ -90,7 +97,7 @@ export async function processPendingPins({ db: injectedDb } = {}) {
           tableOfContents: otherFields.tableOfContents,
           sampleNotes: otherFields.sampleNotes,
         };
-        const scalarFields = { ...otherFields };
+        const scalarFields = publicMaterial(otherFields);
         delete scalarFields.learningOutcomes;
         delete scalarFields.tableOfContents;
         delete scalarFields.sampleNotes;
@@ -124,8 +131,6 @@ export async function processPendingPins({ db: injectedDb } = {}) {
               maxItems: 6,
               maxLength: 280,
             }),
-            storageKey: results.storageKey,
-            fileUrl: results.fileUrl,
             timestamp: new Date().toISOString(),
           },
           ...sanitizedScalarFields,
@@ -143,8 +148,6 @@ export async function processPendingPins({ db: injectedDb } = {}) {
             maxItems: 6,
             maxLength: 280,
           }),
-          storageKey: results.storageKey,
-          fileUrl: results.fileUrl,
           image: results.imgUrl || null,
           timestamp: new Date().toISOString(),
         };
@@ -173,7 +176,7 @@ export async function processPendingPins({ db: injectedDb } = {}) {
         });
 
       } catch (err) {
-        console.error(`Failed to process pending pin ${item._id}`, err);
+        logger.error(`Failed to process pending pin ${item._id}`, err);
         const attempts = (item.attempts || 0) + 1;
         const failedAt = new Date();
         if (attempts >= MAX_PIN_ATTEMPTS) {
@@ -211,6 +214,6 @@ export async function processPendingPins({ db: injectedDb } = {}) {
       }
     }
   } catch (err) {
-    console.error('Failed to run processPendingPins worker', err);
+    logger.error('Failed to run processPendingPins worker', err);
   }
 }

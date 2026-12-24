@@ -1,3 +1,4 @@
+import { publicMaterial } from "@/lib/materials/publicMaterial";
 import { pinata } from "@/lib/pinata";
 import {
   validatePinataResponse,
@@ -39,7 +40,7 @@ function retryWarn(label) {
  * previously produced by the legacy `/api/upload` route so downstream consumers
  * (the mint step, the material record) keep the same `metadata` URL contract.
  */
-function buildMetadataJSON({ form, storageKey, fileUrl, imgUrl }) {
+function buildMetadataJSON({ form, imgUrl }) {
   const otherFields = {};
   for (const [key, value] of form.entries()) {
     if (key !== "file" && key !== "thumbnail") {
@@ -53,7 +54,7 @@ function buildMetadataJSON({ form, storageKey, fileUrl, imgUrl }) {
     sampleNotes: otherFields.sampleNotes,
   };
 
-  const scalarFields = { ...otherFields };
+  const scalarFields = publicMaterial(otherFields);
   delete scalarFields.learningOutcomes;
   delete scalarFields.tableOfContents;
   delete scalarFields.sampleNotes;
@@ -90,8 +91,6 @@ function buildMetadataJSON({ form, storageKey, fileUrl, imgUrl }) {
         maxItems: 6,
         maxLength: 280,
       }),
-      storageKey,
-      fileUrl,
       timestamp,
     },
     ...sanitizedScalarFields,
@@ -109,8 +108,6 @@ function buildMetadataJSON({ form, storageKey, fileUrl, imgUrl }) {
       maxItems: 6,
       maxLength: 280,
     }),
-    storageKey,
-    fileUrl,
     image,
     timestamp,
   };
@@ -143,21 +140,9 @@ export async function finalizeDirectUpload({ file, image, fields, uploaderAddres
 }
 
 async function pinFile(file) {
-  const uploaded = await retryWithBackoff(
-    () => pinata.upload.public.file(file),
-    PIN_RETRIES,
-    PIN_DELAY_MS,
-    retryWarn("Document upload")
-  );
+  const uploaded = await retryWithBackoff(() => pinata.upload.private.file(file), PIN_RETRIES, PIN_DELAY_MS, retryWarn("Document upload"));
   validatePinataResponse(uploaded, "document");
-  const url = await retryWithBackoff(
-    () => pinata.gateways.public.convert(uploaded.cid),
-    PIN_RETRIES,
-    PIN_DELAY_MS,
-    retryWarn("Document gateway conversion")
-  );
-  validateGatewayUrl(url, "document");
-  return { cid: uploaded.cid, url };
+  return { cid: uploaded.cid, url: null };
 }
 
 async function pinImage(image) {
@@ -197,6 +182,9 @@ async function pinMetadata(metadataJSON) {
 }
 
 async function persistQuarantine({ db, storageKey, file, title, uploaderAddress }) {
+  await db.collection("private_files").updateOne({ _id: `${storageKey}:${uploaderAddress.toLowerCase()}` }, {
+    $setOnInsert: { uploaderAddress: uploaderAddress.toLowerCase(), storageNetwork: "private", createdAt: new Date() },
+  }, { upsert: true });
   const quarantine = await createQuarantineRecord({
     db,
     contentHash: storageKey,

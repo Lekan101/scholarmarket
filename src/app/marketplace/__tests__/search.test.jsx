@@ -13,6 +13,8 @@ vi.mock("@/components/Navbar", () => ({ default: () => null }));
 vi.mock("@/components/ScrollToTop", () => ({ default: () => null }));
 vi.mock("@/components/materials/RecentlyViewedMaterials", () => ({ default: () => null }));
 vi.mock("@/components/materials/SaveMaterialButton", () => ({ default: () => null }));
+vi.mock("@/hooks/api/usePrefetchMaterial", () => ({ usePrefetchMaterial: () => ({ prefetchOnHover: vi.fn(), prefetchOnVisible: vi.fn() }) }));
+vi.mock("@/hooks/useIntersectionObserver", () => ({ useIntersectionObserver: () => ({ current: null }) }));
 import MarketPage from "../page";
 beforeEach(() => { vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({ subjects: ["Math"] }) })); });
 describe("marketplace search integration", () => {
@@ -27,5 +29,13 @@ describe("marketplace search integration", () => {
     fireEvent.keyDown(search, { key: "Escape" });
     expect(search).toHaveValue("");
     expect(container.querySelector("mark")).toBeNull();
+  });
+
+  it("exposes accessible names and state for search and price filters", () => {
+    render(<MarketPage />);
+    expect(screen.getByRole("combobox", { name: "Search materials" })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("spinbutton", { name: "Minimum price in XLM" })).toBeInTheDocument();
+    expect(screen.getByRole("spinbutton", { name: "Maximum price in XLM" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "All" })[0]).toHaveAttribute("aria-pressed", "true");
   });
 });

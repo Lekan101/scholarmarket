@@ -188,6 +188,7 @@ describe("Creator Analytics & Export Route Handlers", () => {
     visibility: "public",
     price: 100,
     views: 10,
+    averageRating: 4.5,
     downloads: 5,
     reviewsCount: 2,
     createdAt: new Date(now.getTime() - 40 * dayMs),
@@ -201,6 +202,7 @@ describe("Creator Analytics & Export Route Handlers", () => {
     visibility: "public",
     price: 200,
     views: 8,
+    averageRating: 3.5,
     downloads: 3,
     reviewsCount: 1,
     createdAt: new Date(now.getTime() - 25 * dayMs),
@@ -346,6 +348,9 @@ describe("Creator Analytics & Export Route Handlers", () => {
     expect(data.totalRevenue).toBe(300); // 350 gross - 50 refunds
     expect(data.uploadCount).toBe(2);
     expect(data.publishedCount).toBe(2);
+    expect(data.totalViews).toBe(18);
+    expect(data.conversionRate).toBeCloseTo((3 / 18) * 100);
+    expect(data.averageRating).toBe(4);
   });
 
   it("GET /api/creator/analytics filters correctly across date ranges", async () => {

@@ -1,3 +1,4 @@
+import { publicMaterial } from "@/lib/materials/publicMaterial";
 export const dynamic = "force-dynamic";
 
 import { NextResponse } from "next/server";
@@ -18,8 +19,7 @@ export const runtime = "nodejs";
 
 function sanitizeMaterial(doc) {
   if (!doc) return doc;
-  const { storageKey, fileUrl, metadataUrl, ...safe } = doc;
-  return withRevisionHistory(safe);
+  return publicMaterial(withRevisionHistory(doc));
 }
 
 /**
@@ -141,7 +141,7 @@ export async function GET(request) {
         const cacheKey = `materials:${userAddress}:${cursor || "first"}:${limit}`;
         const cached = await cacheGet(cacheKey);
         if (cached) {
-          return NextResponse.json(cached, { status: 200 });
+          return NextResponse.json(publicMaterial(cached), { status: 200 });
         }
         const db = await getDb();
         const page = await paginate({
@@ -157,7 +157,7 @@ export async function GET(request) {
         return NextResponse.json(page);
       } catch (err) {
         if (err.code === "INVALID_CURSOR") {
-          return NextResponse.json({ error: err.message }, { status: 400 });
+          return NextResponse.json({ error: "Invalid pagination cursor" }, { status: 400 });
         }
         if (err.name === "ValidationError") throw err;
         auditLog({ event: "material_list_failed", route: "materials", method: "GET", status: 500, reason: err.message });

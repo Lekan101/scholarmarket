@@ -1,3 +1,5 @@
+import BottomSheet from "./BottomSheet";
+import MobileDrawer from "./MobileDrawer";
 import EmptyState from "@/components/common/EmptyState";
 import FormField from "@/components/FormField";
 import Modal from "@/components/Modal";
@@ -20,3 +22,6 @@ export const StarRatingDefault = { render: () => <StarRating value={4} /> };
 export const PaginationDefault = { render: () => <Pagination page={2} totalPages={5} onPageChange={() => {}} /> };
 export const Empty = { render: () => <EmptyState title="No materials found" description="Try another search." /> };
 export const Dialog = { render: () => <Modal isOpen title="Preview" onClose={() => {}}>Shared modal content</Modal> };
+
+export const TouchSheet = { render: () => <BottomSheet isOpen title="Filter materials" onClose={() => {}}><label>Subject<select className="block w-full rounded border p-3"><option>Mathematics</option></select></label></BottomSheet> };
+export const NavigationDrawer = { render: () => <MobileDrawer isOpen onClose={() => {}} address="GEXAMPLE" networkName="Testnet" onDisconnect={() => {}} /> };

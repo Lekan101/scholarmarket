@@ -17,6 +17,7 @@ import {
 	FaRocket,
 	FaGraduationCap,
 	FaExchangeAlt,
+	FaCloudDownloadAlt,
 } from "react-icons/fa";
 
 export default function Sidebar() {
@@ -42,6 +43,7 @@ export default function Sidebar() {
 
 	const learnerItems = [
 		{ icon: <FaBoxOpen />, label: "My Purchases", href: "/dashboard/purchases" },
+		{ icon: <FaCloudDownloadAlt />, label: "Offline Library", href: "/dashboard/offline" },
 		{ icon: <FaHeart />, label: "Favourites", href: "/dashboard/favourites" },
 		{ icon: <FaHistory />, label: "History", href: "/dashboard/history" },
 	];
@@ -67,6 +69,7 @@ export default function Sidebar() {
 								? "bg-blue-50 text-blue-600 border-l-4 border-blue-600 font-semibold"
 								: "text-muted-foreground hover:bg-surface-muted hover:text-foreground"
 						}`}
+						aria-current={isActive(item.href) ? "page" : undefined}
 					>
 						{item.icon}
 						<span>{item.label}</span>

@@ -107,6 +107,20 @@ Must not:
 - `Paused`
 - `Archived`
 
+`MaterialRecord.paused` is derived from `status`: it is `false` only while `Active`. Every status entry point goes through one internal `transition()`:
+
+| Entry point | Next status |
+| --- | --- |
+| `set_material_status(s)` | `s` |
+| `set_material_paused(true / false)` | `Paused` / `Active` |
+| `set_material_active(true / false)` | `Active` / `Paused` |
+| `toggle_material_paused` | `Paused` from `Active`, otherwise `Active` |
+| `set_material_deactivated(true)` | `Archived` |
+| `set_material_deactivated(false)` | `Active` from `Archived`, otherwise unchanged |
+| `delist` | `Archived`, plus `MaterialDelistedEvent` |
+
+Un-archiving always yields `Active`, however the material was archived. A call that leaves the status unchanged writes nothing and emits no status events.
+
 Additional keys:
 
 - `creator_nonce(Address) -> u64`

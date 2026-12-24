@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef } from "react";
 
 /**
  * Traps keyboard focus within a modal element while it is active.
@@ -22,6 +22,8 @@ export default function useFocusTrap(isActive, onClose) {
 
     useEffect(() => {
         if (isActive) {
+            if (!modalRef.current) return undefined;
+
             // Save the element that triggered the modal
             triggerRef.current = document.activeElement;
 
@@ -73,10 +75,44 @@ export default function useFocusTrap(isActive, onClose) {
 
             return () => {
                 document.removeEventListener('keydown', handleKeyDown);
-                if (triggerRef.current) triggerRef.current.focus();
+                if (triggerRef.current?.isConnected) triggerRef.current.focus();
             };
         }
     }, [isActive]);
 
-    return modalRef;
+/** Traps focus in the top dialog, including controls added after it opens. */
+export default function useFocusTrap(isActive, onClose) {
+  const modalRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+  useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
+  useEffect(() => {
+    const node = modalRef.current;
+    if (!isActive || !node) return;
+    const trigger = document.activeElement;
+    activeTraps.push(node);
+    function handleKeyDown(event) {
+      if (activeTraps.at(-1) !== node) return;
+      if (event.key === "Escape") { event.preventDefault(); onCloseRef.current(); return; }
+      if (event.key !== "Tab") return;
+      const elements = focusableElements(node);
+      const first = elements[0];
+      const last = elements.at(-1);
+      if (!first) { event.preventDefault(); node.focus(); return; }
+      if (event.shiftKey && (document.activeElement === first || !node.contains(document.activeElement))) {
+        event.preventDefault(); last.focus();
+      } else if (!event.shiftKey && (document.activeElement === last || !node.contains(document.activeElement))) {
+        event.preventDefault(); first.focus();
+      }
+    }
+    document.addEventListener("keydown", handleKeyDown);
+    (focusableElements(node)[0] || node).focus();
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      const wasTop = activeTraps.at(-1) === node;
+      const index = activeTraps.indexOf(node);
+      if (index >= 0) activeTraps.splice(index, 1);
+      if (wasTop && trigger?.isConnected) trigger.focus();
+    };
+  }, [isActive]);
+  return modalRef;
 }
