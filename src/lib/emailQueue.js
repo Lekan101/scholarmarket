@@ -55,8 +55,12 @@ export function createEmailQueue({ send, now = () => Date.now(), dryRun = proces
         return { ...job, delivered: true };
       } catch (error) {
         job.attempts += 1;
-        if (job.attempts >= EMAIL_RETRY_DELAYS_MS.length) pending.splice(pending.indexOf(job), 1);
-        else job.nextAttemptAt = now() + EMAIL_RETRY_DELAYS_MS[job.attempts];
+        if (job.attempts > EMAIL_RETRY_DELAYS_MS.length) {
+          // The initial send plus one retry per configured delay has been exhausted.
+          pending.splice(pending.indexOf(job), 1);
+          return { ...job, error, dropped: true };
+        }
+        job.nextAttemptAt = now() + EMAIL_RETRY_DELAYS_MS[job.attempts - 1];
         return { ...job, error };
       }
     },
